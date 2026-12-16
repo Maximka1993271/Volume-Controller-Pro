@@ -1,0 +1,59 @@
+name: "🎧 Проблема со звуком"
+description: "Тихий звук, искажения, задержка, эквалайзер или захват аудио"
+title: "[Audio]: "
+labels: ["bug", "audio"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Этот шаблон предназначен для проблем с обработкой и воспроизведением звука.
+        Не публикуйте личные данные, записи разговоров или приватные URL.
+  - type: input
+    id: version
+    attributes:
+      label: Версия расширения
+      placeholder: "5.2.96"
+    validations:
+      required: true
+  - type: input
+    id: site
+    attributes:
+      label: Сайт или приложение
+      placeholder: "YouTube, Spotify, ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: symptom
+    attributes:
+      label: Тип проблемы
+      options:
+        - Слишком тихий звук
+        - Слишком громкий звук / перегрузка
+        - Искажения / клиппинг
+        - Задержка / прерывания
+        - Не работает захват аудио
+        - Не работают эффекты / эквалайзер
+        - A/B сравнение или Bypass
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Подробности
+      description: Укажите, включена ли обработка, какие эффекты активны и какие значения выставлены.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+    validations:
+      required: false
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Диагностика и ошибки консоли
+      render: text
+    validations:
+      required: false
