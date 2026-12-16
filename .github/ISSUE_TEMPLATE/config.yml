@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📦 Скачать последнюю версию
+    url: https://github.com/Maximka1993271/Volume-Controller-Pro/releases
+    about: Загрузите актуальный релиз Volume Controller Pro.
+  - name: 📖 Документация и инструкция
+    url: https://github.com/Maximka1993271/Volume-Controller-Pro#readme
+    about: Сначала проверьте README — возможно, ответ уже есть.
