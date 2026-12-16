@@ -1,0 +1,38 @@
+name: "💬 Вопрос и помощь"
+description: "Установка, настройка, совместимость и использование"
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия расширения
+      placeholder: "5.2.96"
+    validations:
+      required: false
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Тема вопроса
+      options:
+        - Установка и обновление
+        - Настройка громкости
+        - Эквалайзер и аудиоэффекты
+        - Совместимость с сайтом
+        - Профили и пресеты
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Ваш вопрос
+      description: Опишите, что вы хотите сделать и что не получается.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Дополнительная информация
+    validations:
+      required: false
