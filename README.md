@@ -44,6 +44,32 @@
 5. Нажмите **Загрузить распакованное расширение**.
 6. Выберите папку, в которой находится файл `manifest.json`.
 
+## 🖼️ Скриншоты интерфейса
+
+Ниже указаны изображения главной страницы и настроек расширения в тёмной и светлой темах. Файлы размещаются в папке `Screenshot/`.
+
+### Главная страница
+
+| Тёмная тема | Светлая тема |
+|---|---|
+| ![Extension main page — dark theme](Screenshot/Extension%20home%20page%20-%20dark%20mode.png) | ![Extension main page — light theme](Screenshot/Extension%20home%20page%20-%20light%20mode.png) |
+| **Extension main page (dark theme)** | **Extension main page (light theme)** |
+
+### Настройки
+
+| Тёмная тема | Светлая тема |
+|---|---|
+| ![Extension settings — dark theme](Screenshot/Extension%20settings%20-%20dark%20mode.png) | ![Extension settings — light theme](Screenshot/Extension%20settings%20-%20light%20mode.png) |
+| **Extension settings (dark theme)** | **Extension settings (light theme)** |
+
+> Чтобы изображения отображались на GitHub, загрузите четыре PNG-файла с указанными ниже именами в папку `Screenshot/`.
+
+**Ожидаемые имена файлов:**
+- `Extension home page - dark mode.png`
+- `Extension home page - light mode.png`
+- `Extension settings - dark mode.png`
+- `Extension settings - light mode.png`
+
 ## 🛠️ Разработка и тесты
 
 В проекте используется Manifest V3. Для запуска набора тестов требуется Node.js 20 или новее.
