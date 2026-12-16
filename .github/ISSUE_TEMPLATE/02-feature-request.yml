@@ -1,0 +1,36 @@
+name: "✨ Предложить улучшение"
+description: "Предложите новую функцию или улучшение интерфейса и звука"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите идею и какую пользу она принесёт пользователям Volume Controller Pro.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую проблему решает идея?
+      placeholder: "Сейчас неудобно..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+      placeholder: "Было бы полезно добавить..."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы и дополнительные детали
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверка
+      options:
+        - label: Я проверил(а), что похожего предложения ещё нет.
+          required: true
