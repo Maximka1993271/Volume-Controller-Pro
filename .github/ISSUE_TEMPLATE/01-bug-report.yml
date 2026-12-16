@@ -1,0 +1,74 @@
+name: "🐛 Сообщить об ошибке"
+description: "Опишите неисправность Volume Controller Pro"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за помощь в улучшении Volume Controller Pro!
+        Перед отправкой проверьте, нет ли уже похожего Issue.
+  - type: input
+    id: version
+    attributes:
+      label: Версия расширения
+      description: "Например, 5.2.96"
+      placeholder: "5.2.96"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Браузер и версия
+      placeholder: "Microsoft Edge 159.x"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Операционная система
+      placeholder: "Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Что произошло?
+      description: Опишите проблему простыми словами.
+      placeholder: "При включении..."
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Как повторить ошибку?
+      description: Перечислите шаги по порядку.
+      placeholder: |
+        1. Открыть...
+        2. Включить...
+        3. Наблюдать...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Как должно работать?
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Ошибки консоли и логи
+      description: "F12 → Console. Удалите личные данные перед публикацией."
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверка
+      options:
+        - label: Я проверил(а), что похожего Issue ещё нет.
+          required: true
+        - label: Я использую актуальную версию расширения.
+          required: false
