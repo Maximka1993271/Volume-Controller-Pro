@@ -1,7 +1,7 @@
 name: "🎧 Проблема со звуком"
 description: "Тихий звук, искажения, задержка, эквалайзер или захват аудио"
 title: "[Audio]: "
-labels: ["bug", "audio"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
