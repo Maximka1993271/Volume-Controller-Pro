@@ -1,4 +1,4 @@
-# 🎧 Volume Controller Pro
+<h1 align="center">🎧 Volume Controller Pro</h1>
 
 <p align="center">
   <strong>Расширенное управление громкостью, эквализацией и обработкой звука в Microsoft Edge</strong><br>
