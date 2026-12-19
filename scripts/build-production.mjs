@@ -3,25 +3,40 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { minify } from 'terser';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const projectDir = path.resolve(scriptDir, '..');
+const projectDir = path.resolve(scriptDir, '..', '..');
 const parentDir = path.dirname(projectDir);
 const projectName = path.basename(projectDir);
-const defaultOutput = path.join(parentDir, 'Volume_Controller_Pro_5.2.85_production.zip');
+const manifestPath = path.join(projectDir, 'manifest.json');
+const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+const version = manifest.version;
+if (!/^\d+\.\d+\.\d+$/.test(version || '')) throw new Error('manifest.json contains an invalid extension version.');
+const defaultOutput = path.join(parentDir, `Volume_Controller_Pro_${version}_production.zip`);
 const outputArgIndex = process.argv.indexOf('--output');
 const outputZip = outputArgIndex >= 0 && process.argv[outputArgIndex + 1]
   ? path.resolve(process.argv[outputArgIndex + 1])
   : defaultOutput;
+const noMinify = process.argv.includes('--no-minify');
+let minify = null;
+if (!noMinify) {
+  try {
+    ({ minify } = await import('terser'));
+  } catch (error) {
+    throw new Error(`Terser is not installed. Run npm install, or use --no-minify for an offline package.
+${error.message}`);
+  }
+}
 
-const EXCLUDED_DIRS = new Set(['tests', 'scripts', '.git', 'node_modules']);
+const EXCLUDED_DIRS = new Set(['developer', 'tests', 'scripts', '.git', 'node_modules', '__pycache__']);
 const EXCLUDED_FILES = new Set([
   'Claude_Volume_Controller_Pro_Audit_Report.txt',
   'package.json',
   'package-lock.json',
   'npm-shrinkwrap.json',
-  'requirements-e2e.txt'
+  'requirements-e2e.txt',
+  'CHANGELOG.md',
+  'Full Readme.md'
 ]);
 
 async function listRuntimeJs(dir, relative = '') {
@@ -66,6 +81,9 @@ const stagedProject = path.join(tempRoot, projectName);
 
 try {
   await copyProductionTree(projectDir, stagedProject);
+  if (!(await fs.stat(path.join(stagedProject, 'manifest.json')).catch(() => null))) {
+    throw new Error('Production staging folder is missing manifest.json at its root.');
+  }
   const jsFiles = await listRuntimeJs(stagedProject);
   let originalBytes = 0;
   let minifiedBytes = 0;
@@ -74,6 +92,12 @@ try {
     const filePath = path.join(stagedProject, relativeFile);
     const source = await fs.readFile(filePath, 'utf8');
     originalBytes += Buffer.byteLength(source);
+
+    if (noMinify) {
+      checkSyntax(filePath);
+      minifiedBytes += Buffer.byteLength(source);
+      continue;
+    }
 
     const result = await minify(source, {
       ecma: 2022,
@@ -91,7 +115,7 @@ try {
   }
 
   if (!jsFiles.length) throw new Error('No runtime JavaScript files were found to minify.');
-  if (minifiedBytes >= originalBytes) {
+  if (!noMinify && minifiedBytes >= originalBytes) {
     throw new Error(`Minification did not reduce JavaScript size (${originalBytes} -> ${minifiedBytes} bytes).`);
   }
 
@@ -105,10 +129,23 @@ try {
 
   const verify = spawnSync('unzip', ['-t', outputZip], { encoding: 'utf8' });
   if (verify.status !== 0) throw new Error(`ZIP integrity check failed: ${verify.stderr || verify.stdout}`);
+  const listing = spawnSync('unzip', ['-Z1', outputZip], { encoding: 'utf8' });
+  if (listing.status !== 0) throw new Error(`Could not inspect production ZIP: ${listing.stderr || listing.stdout}`);
+  const entries = listing.stdout.split(/\r?\n/).filter(Boolean);
+  const requiredManifest = `${projectName}/manifest.json`;
+  if (!entries.includes(requiredManifest)) throw new Error(`Production ZIP must contain ${requiredManifest} at the package root.`);
+  const forbidden = entries.filter((entry) => /^(?:[^/]+\/)?(?:developer|tests|scripts)\//.test(entry) || /(?:^|\/)(?:CHANGELOG|Full Readme)\.md$/.test(entry));
+  if (forbidden.length) throw new Error(`Production ZIP contains development or duplicate documentation files: ${forbidden.join(', ')}`);
 
-  const reduction = ((1 - minifiedBytes / originalBytes) * 100).toFixed(1);
+  const reduction = noMinify ? '0.0' : ((1 - minifiedBytes / originalBytes) * 100).toFixed(1);
   console.log(`Production package created: ${outputZip}`);
-  console.log(`Minified ${jsFiles.length} runtime JavaScript files: ${originalBytes} -> ${minifiedBytes} bytes (${reduction}% reduction).`);
+  if (noMinify) {
+    console.log(`Validated and packaged ${jsFiles.length} runtime JavaScript files without minification (${originalBytes} bytes).`);
+  } else {
+    console.log(`Minified ${jsFiles.length} runtime JavaScript files: ${originalBytes} -> ${minifiedBytes} bytes (${reduction}% reduction).`);
+  }
+  console.log(`Production ZIP root verified: ${projectName}/manifest.json`);
+  console.log('Excluded developer tooling and historical documentation verified.');
   console.log('JavaScript syntax and ZIP integrity checks passed.');
 } finally {
   await fs.rm(tempRoot, { recursive: true, force: true });

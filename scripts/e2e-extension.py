@@ -24,10 +24,10 @@ from pathlib import Path
 try:
     from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 except ImportError as exc:  # pragma: no cover - environment setup path
-    print("Playwright is missing. Install it with: python -m pip install -r requirements-e2e.txt", file=sys.stderr)
+    print("Playwright is missing. Install it with: python -m pip install -r developer/requirements-e2e.txt", file=sys.stderr)
     raise SystemExit(2) from exc
 
-PROJECT_DIR = Path(__file__).resolve().parents[1]
+PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 
 def parse_args() -> argparse.Namespace:
@@ -53,6 +53,8 @@ def main() -> int:
             launch_kwargs = {
                 "user_data_dir": profile_dir,
                 "headless": headless,
+                # Playwright disables extensions by default; allow the unpacked MV3 extension.
+                "ignore_default_args": ["--disable-extensions"],
                 "args": [
                     f"--disable-extensions-except={PROJECT_DIR}",
                     f"--load-extension={PROJECT_DIR}",
@@ -94,7 +96,7 @@ def main() -> int:
                     except PlaywrightTimeoutError:
                         pass
                 if not service_worker or "/background.js" not in service_worker.url:
-                    failures.append("MV3 background service worker did not start")
+                    failures.append("MV3 background service worker did not start; check whether browser policy allows loading unpacked extensions and whether developer mode is enabled")
                 else:
                     extension_id = service_worker.url.split("/")[2]
                     print(f"PASS: extension service worker started ({extension_id})")
@@ -112,10 +114,11 @@ def main() -> int:
                     page.wait_for_timeout(800)
 
                     manifest_version = page.evaluate("chrome.runtime.getManifest().version")
-                    if manifest_version != "5.2.85":
-                        failures.append(f"unexpected extension version: {manifest_version}")
+                    expected_version = json.loads((PROJECT_DIR / "manifest.json").read_text(encoding="utf-8"))["version"]
+                    if manifest_version != expected_version:
+                        failures.append(f"unexpected extension version: {manifest_version}; expected {expected_version}")
                     else:
-                        print("PASS: popup loaded from the unpacked extension (version 5.2.85)")
+                        print(f"PASS: popup loaded from the unpacked extension (version {manifest_version})")
 
                     body_text = page.locator("body").inner_text()
                     if len(body_text.strip()) < 100:
