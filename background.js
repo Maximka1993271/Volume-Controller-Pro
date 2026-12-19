@@ -517,9 +517,20 @@ function getTrackIdFromUrl(url) {
   return '';
 }
 
+function normalizePageArtworkUrl(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 2048) return '';
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch (_) {
+    return '';
+  }
+}
+
 // EN: Resolve track metadata without allowing a stale DOM snapshot to override the current URL's canonical ID.
-// RU: Выбирает название и жанровые теги только от актуального трека; устаревший DOM-снимок не подменяет канонический ID.
-// UK: Обирає назву й жанрові теги лише від поточного треку; застарілий DOM-знімок не підміняє канонічний ID.
+// RU: Выбирает название, обложку и жанровые теги только от актуального трека; устаревший DOM-снимок не подменяет канонический ID.
+// UK: Обирає назву, обкладинку й жанрові теги лише від поточного треку; застарілий DOM-знімок не підміняє канонічний ID.
 function resolveCaptureSourceMetadata(tab, pageTrack) {
   const urlTrackId = getTrackIdFromUrl(tab && tab.url);
   const pageTrackId = pageTrack && typeof pageTrack.trackId === 'string' && pageTrack.trackId.length <= 280
@@ -530,11 +541,13 @@ function resolveCaptureSourceMetadata(tab, pageTrack) {
   const pageGenreHints = pageTrackMatchesUrl && pageTrack && Array.isArray(pageTrack.genreHints)
     ? pageTrack.genreHints.filter((hint) => typeof hint === 'string').slice(0, 24).map((hint) => hint.trim().slice(0, 100)).filter(Boolean)
     : [];
+  const sourceArtworkUrl = pageTrackMatchesUrl && pageTrack ? normalizePageArtworkUrl(pageTrack.artworkUrl) : '';
   const tabTitle = tab && typeof tab.title === 'string' ? tab.title.trim().slice(0, 500) : '';
   return {
     sourceTitle: pageTitle || tabTitle,
     sourceTrackId: urlTrackId || pageTrackId,
-    sourceGenreHints: pageGenreHints
+    sourceGenreHints: pageGenreHints,
+    sourceArtworkUrl
   };
 }
 
@@ -5089,7 +5102,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       senderPlatform && expectedTrackPrefix && message.platform === senderPlatform);
     const genreHintsValid = message.genreHints === undefined || (Array.isArray(message.genreHints) && message.genreHints.length <= 24 &&
       message.genreHints.every((hint) => typeof hint === 'string' && hint.length <= 100));
-    if (!trustedContentSender || typeof message.title !== 'string' || message.title.length > 500 || !validTrackId || !genreHintsValid) return false;
+    const artworkFieldValid = message.artworkUrl === undefined || message.artworkUrl === null ||
+      (typeof message.artworkUrl === 'string' && message.artworkUrl.length <= 2048);
+    if (!trustedContentSender || typeof message.title !== 'string' || message.title.length > 500 || !validTrackId || !genreHintsValid || !artworkFieldValid) return false;
     const tabId = sender.tab.id;
     const task = enqueueCaptureTask(async () => {
       await reconcileCapturedTabState();
@@ -5101,6 +5116,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (currentUrlTrackId && currentUrlTrackId !== message.trackId) return;
       const safeTitle = message.title.trim().slice(0, 500);
       const safeHints = Array.isArray(message.genreHints) ? message.genreHints.slice(0, 24) : [];
+      const safeArtworkUrl = normalizePageArtworkUrl(message.artworkUrl);
+      await chrome.storage.session.set({ mediaTrackMetadata: {
+        tabId, platform: message.platform, trackId: message.trackId.slice(0, 280),
+        title: safeTitle, artworkUrl: safeArtworkUrl, updatedAt: Date.now()
+      }}).catch((error) => console.debug('Could not persist current track artwork:', errorMessage(error)));
       await sendToOffscreen({
         type: 'SET_SOURCE_METADATA',
         title: safeTitle,
@@ -5112,7 +5132,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // The popup only receives a suggestion; applying a matching track profile always requires a user click.
       chrome.runtime.sendMessage({
         type: 'TRACK_PROFILE_TRACK_CHANGED', tabId, platform: message.platform,
-        trackId: message.trackId.slice(0, 280), title: safeTitle
+        trackId: message.trackId.slice(0, 280), title: safeTitle, artworkUrl: safeArtworkUrl
       }).catch(() => {});
     });
     task.catch((error) => console.warn('Could not sync track metadata:', errorMessage(error)));
@@ -5997,6 +6017,7 @@ async function handleStopCapture() {
     }
 
     currentCapturedTabId = null;
+    await chrome.storage.session.remove('mediaTrackMetadata').catch(() => {});
     await hidePageIndicator(stoppedTabId);
     await resetMasterVolumeAfterCaptureStop();
     return { success: true, tabId: stoppedTabId, active: false, volumeReset: true };
@@ -6005,6 +6026,7 @@ async function handleStopCapture() {
     const forceReleased = await forceReleaseOffscreenCapture(stoppedTabId);
     if (forceReleased) {
       currentCapturedTabId = null;
+      await chrome.storage.session.remove('mediaTrackMetadata').catch(() => {});
       await hidePageIndicator(stoppedTabId);
       try {
         await resetMasterVolumeAfterCaptureStop();
@@ -6063,6 +6085,7 @@ async function handleStartCapture(tabId) {
       throw new Error(stopResult && stopResult.error ? stopResult.error : 'Offscreen-документ не подтвердил остановку предыдущего захвата.');
     }
     currentCapturedTabId = null;
+    await chrome.storage.session.remove('mediaTrackMetadata').catch(() => {});
     // A capture handoff must also stop the old tab's metadata polling and remove
     // its floating indicator; otherwise an idle content-script timer can live on.
     if (Number.isInteger(previousTabId) && previousTabId !== tabId) {
@@ -6100,7 +6123,7 @@ async function handleStartCapture(tabId) {
       throw Object.assign(new Error('The selected player tab changed, became inactive, or is no longer supported before audio capture started.'), { code: 'captureTabChanged' });
     }
 
-    const { sourceTitle, sourceTrackId, sourceGenreHints } = resolveCaptureSourceMetadata(captureTab, pageTrack);
+    const { sourceTitle, sourceTrackId, sourceGenreHints, sourceArtworkUrl } = resolveCaptureSourceMetadata(captureTab, pageTrack);
 
     // Persist the intent before asking Chrome for a one-shot stream ID. If the worker
     // dies during START_CAPTURE, the next activation can safely reconcile this marker.
@@ -6134,6 +6157,10 @@ async function handleStartCapture(tabId) {
     // Persist only after offscreen confirms a live stream. Cold worker starts can now
     // distinguish a live capture from an interrupted one without discarding queued settings.
     await chrome.storage.local.set({ volumeCaptureSession: { version: 1, state: 'active', tabId, startedAt: Date.now() } });
+    await chrome.storage.session.set({ mediaTrackMetadata: {
+      tabId, platform: getSupportedCapturePlatform(captureTab.url), trackId: sourceTrackId,
+      title: sourceTitle, artworkUrl: sourceArtworkUrl, updatedAt: Date.now()
+    }}).catch((error) => console.debug('Could not persist initial track artwork:', errorMessage(error)));
     await updateSmartSceneStatus(tabId, getSupportedCapturePlatform(captureTab.url), sourceTitle, sourceGenreHints, sourceTrackId);
 
     // Apply the latest saved EQ, volume and detected scene after starting the stream.
@@ -6141,6 +6168,11 @@ async function handleStartCapture(tabId) {
     const latestTrackMetadata = await chrome.tabs.sendMessage(tabId, { type: 'GET_MEDIA_TRACK_METADATA' }).catch(() => null);
     if (latestTrackMetadata && typeof latestTrackMetadata.title === 'string' &&
         typeof latestTrackMetadata.trackId === 'string' && latestTrackMetadata.trackId.length <= 280) {
+      await chrome.storage.session.set({ mediaTrackMetadata: {
+        tabId, platform: getSupportedCapturePlatform(captureTab.url), trackId: latestTrackMetadata.trackId,
+        title: latestTrackMetadata.title.slice(0, 500),
+        artworkUrl: normalizePageArtworkUrl(latestTrackMetadata.artworkUrl), updatedAt: Date.now()
+      }}).catch((error) => console.debug('Could not refresh current track artwork:', errorMessage(error)));
       await sendToOffscreen({
         type: 'SET_SOURCE_METADATA',
         title: latestTrackMetadata.title.slice(0, 500),

@@ -235,9 +235,9 @@
       </section>
       <p id="settingsSearchEmpty" class="settings-search-empty" role="status" hidden data-i18n="settingsSearchEmpty">Ничего не найдено.</p>
       <nav class="settings-category-menu" aria-label="Категории настроек" data-i18n-aria-label="settingsCategoryMenuLabel">
-        <button type="button" class="settings-category-tab" id="settingsTabFeatures" data-settings-category="features" aria-controls="settingsCategoryFeatures" aria-expanded="false">
-          <span class="settings-category-icon feature-catalog-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 5.5h14M5 12h14M5 18.5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m2.8 5.5 1.1 1.1 1.8-2M2.8 12l1.1 1.1 1.8-2m-2.9 7.4 1.1 1.1 1.8-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-          <span class="settings-category-label" data-i18n="featureCatalogTab">Полный функционал</span><span class="settings-category-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <button type="button" class="settings-category-tab" id="settingsTabProfiles" data-ui-level="advanced" data-settings-category="profiles" aria-controls="settingsCategoryProfiles" aria-expanded="false">
+          <span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 7h12l-3-3m3 3-3 3M17 17H5l3 3m-3-3 3-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="settings-category-label" data-i18n="settingsCategoryProfiles">Профили и резерв</span><span class="settings-category-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
         <button type="button" class="settings-category-tab" id="settingsTabAppearance" data-settings-category="appearance" aria-controls="settingsCategoryAppearance" aria-expanded="false">
           <span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m12 3 1.25 5.05L18 10l-4.75 1.95L12 17l-1.25-5.05L6 10l4.75-1.95L12 3Z" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/><path d="m19 14 .7 2.3L22 17l-2.3.7L19 20l-.7-2.3L16 17l2.3-.7L19 14Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></span>
@@ -271,9 +271,9 @@
           <span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 19 6v5.2c0 4.3-2.85 7.8-7 9.8-4.15-2-7-5.5-7-9.8V6l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m8.8 12.2 2.1 2.1 4.4-4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
           <span class="settings-category-label" data-i18n="settingsCategoryProtection">Защита звука</span><span class="settings-category-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
-        <button type="button" class="settings-category-tab" id="settingsTabProfiles" data-ui-level="advanced" data-settings-category="profiles" aria-controls="settingsCategoryProfiles" aria-expanded="false">
-          <span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M7 7h12l-3-3m3 3-3 3M17 17H5l3 3m-3-3 3-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-          <span class="settings-category-label" data-i18n="settingsCategoryProfiles">Профили и резерв</span><span class="settings-category-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <button type="button" class="settings-category-tab" id="settingsTabFeatures" data-settings-category="features" aria-controls="settingsCategoryFeatures" aria-expanded="false">
+          <span class="settings-category-icon feature-catalog-tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 5.5h14M5 12h14M5 18.5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m2.8 5.5 1.1 1.1 1.8-2M2.8 12l1.1 1.1 1.8-2m-2.9 7.4 1.1 1.1 1.8-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="settings-category-label" data-i18n="featureCatalogTab">Полный функционал</span><span class="settings-category-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         </button>
       </nav>      <div class="settings-category-panels"><section class="settings-category-panel feature-catalog-panel" id="settingsCategoryFeatures" role="region" aria-labelledby="settingsTabFeatures" data-settings-category-panel="features" hidden>
           <div class="feature-catalog-heading">
@@ -1711,16 +1711,7 @@
       <span id="captureSourceBadge" class="capture-status-source" data-i18n="captureStatusSourceUnavailable">Недоступно</span>
     </section>
 
-    <section id="autoGenreStatusCard" class="auto-genre-status-card" hidden data-state="detecting" role="status" aria-live="polite" aria-atomic="true">
-      <span class="auto-genre-status-icon" aria-hidden="true">♫</span>
-      <span class="auto-genre-status-copy">
-        <strong id="autoGenreStatusTitle" data-i18n="autoGenreCardTitle">Автоопределение жанра</strong>
-        <small id="autoGenreStatusDescription" data-i18n="autoGenreWaitingCapture">Включи захват вручную, чтобы анализировать звучание.</small>
-        <small id="autoGenreTrackTitle" class="auto-genre-track-title" hidden></small>
-        <small id="autoGenreProfileDetails" class="auto-genre-profile-details" hidden></small>
-      </span>
-      <span id="autoGenreStatusBadge" class="auto-genre-status-badge" data-i18n="autoGenreStatusOff">Авто</span>
-    </section>
+
 
       </div>
 
@@ -1836,6 +1827,28 @@
         </div>
       </div>
       <div id="mediaControlsBody" class="media-controls-body">
+        <section id="mediaNowPlayingCard" class="media-now-playing-card" hidden aria-live="polite" aria-atomic="true">
+          <div class="media-now-playing-artwork">
+            <img id="mediaTrackArtwork" alt="Обложка текущего трека" loading="lazy" decoding="async" referrerpolicy="no-referrer" hidden>
+            <span id="mediaTrackArtworkFallback" class="media-now-playing-artwork-fallback" data-i18n="mediaArtworkUnavailable">♫</span>
+          </div>
+          <div class="media-now-playing-copy">
+            <div class="media-now-playing-meta">
+              <span class="media-now-playing-eyebrow" data-i18n="mediaNowPlayingLabel">Сейчас играет</span>
+              <span id="mediaTrackPlatformBadge" class="media-now-playing-platform" hidden></span>
+            </div>
+            <strong id="mediaTrackTitle" class="media-now-playing-title" data-i18n="mediaTrackUnavailable">Откройте поддерживаемый музыкальный сервис</strong>
+            <section id="autoGenreStatusCard" class="auto-genre-status-card" hidden data-state="detecting" role="status" aria-live="polite" aria-atomic="true">
+              <span class="auto-genre-status-icon" aria-hidden="true">♫</span>
+              <span class="auto-genre-status-copy">
+                <strong id="autoGenreStatusTitle" data-i18n="autoGenreCardTitle">Автоопределение жанра</strong>
+                <small id="autoGenreStatusDescription" data-i18n="autoGenreWaitingCapture">Включи захват вручную, чтобы анализировать звучание.</small>
+                <small id="autoGenreProfileDetails" class="auto-genre-profile-details" hidden></small>
+              </span>
+              <span id="autoGenreStatusBadge" class="auto-genre-status-badge" data-i18n="autoGenreStatusOff">Авто</span>
+            </section>
+          </div>
+        </section>
         <div class="media-transport-row" role="group" aria-label="Управление воспроизведением" data-i18n-aria-label="mediaTransportLabel">
           <button type="button" id="mediaShuffleBtn" class="media-transport-btn media-mode-btn" aria-label="Случайный порядок выключен" data-i18n-aria-label="mediaShuffleOff" title="Случайный порядок выключен" data-i18n-title="mediaShuffleOff" aria-pressed="false">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M16 3h5v5M21 3l-7.2 7.2M4 6h2.2c1.6 0 2.5.6 3.4 1.8l4.8 7.1c.8 1.1 1.7 1.8 3.4 1.8H21M16 13l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 18h2.2c1.1 0 1.9-.3 2.6-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -2049,20 +2062,22 @@
 
     <section class="visualizer-panel" aria-label="Визуализатор частот" data-i18n-aria-label="visualizerLabel" data-ui-level="pro">
       <div class="visualizer-header">
-        <div class="visualizer-copy">
-          <div class="visualizer-title" data-i18n="visualizerTitle">Визуализатор частот</div>
-          <div class="visualizer-subtitle" data-i18n="visualizerSubtitle">Спектр активной вкладки · 35 Гц - 17 кГц</div>
-        </div>
-        <div class="visualizer-header-actions">
+        <div class="visualization-heading-row">
+          <div class="visualizer-copy">
+            <div class="visualizer-title" data-i18n="visualizerTitle">Визуализатор частот</div>
+            <div class="visualizer-subtitle" data-i18n="visualizerSubtitle">Спектр активной вкладки · 35 Гц - 17 кГц</div>
+          </div>
           <div class="visualizer-live" id="visualizerLive" aria-live="polite">
             <span class="visualizer-live-dot"></span>
             <span id="visualizerLiveText" data-i18n="visualizerLive">В эфире</span>
           </div>
+        </div>
+        <div class="visualizer-header-actions">
           <div class="visualizer-effect-switcher" id="visualizerEffectSwitcher" role="group" aria-label="Эффекты визуализатора" data-i18n-aria-label="visualizerEffectAria">
             <button type="button" class="visualizer-effect-arrow" id="visualizerEffectPrev" aria-label="Предыдущий эффект" data-i18n-aria-label="previousVisualizerEffect" title="Предыдущий эффект" data-i18n-title="previousVisualizerEffect">
               <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
-            <span class="visualizer-effect-current"><span class="visualizer-effect-name" id="visualizerEffectName" aria-live="polite">Classic Spectrum</span><span class="visualizer-effect-index" id="visualizerEffectIndex" aria-hidden="true">01 / 15</span></span>
+            <span class="visualizer-effect-current"><span class="visualizer-effect-name" id="visualizerEffectName" aria-live="polite">Столбцы</span><span class="visualizer-effect-index" id="visualizerEffectIndex" aria-hidden="true">01 / 24</span></span>
             <button type="button" class="visualizer-effect-arrow" id="visualizerEffectNext" aria-label="Следующий эффект" data-i18n-aria-label="nextVisualizerEffect" title="Следующий эффект" data-i18n-title="nextVisualizerEffect">
               <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -2095,15 +2110,21 @@
       <section class="main-audio-details-section" aria-label="Спектрограмма и тонкая настройка звука" data-i18n-aria-label="audioDetailsSection" data-ui-level="advanced">
     <section class="spectrogram-panel" aria-label="Спектрограмма частот во времени" data-i18n-aria-label="spectrogramLabel" data-ui-level="pro">
       <div class="spectrogram-header">
-        <div class="spectrogram-copy">
-          <div class="spectrogram-title" data-i18n="spectrogramTitle">Спектрограмма</div>
-          <div class="spectrogram-subtitle" data-i18n="spectrogramSubtitle">История частот во времени</div>
+        <div class="visualization-heading-row spectrogram-heading-row">
+          <div class="spectrogram-copy">
+            <div class="spectrogram-title" data-i18n="spectrogramTitle">Спектрограмма</div>
+            <div class="spectrogram-subtitle" data-i18n="spectrogramSubtitle">История частот во времени · 4 с</div>
+          </div>
+          <div class="visualizer-live spectrogram-live" id="spectrogramLive" aria-live="off">
+            <span class="visualizer-live-dot" aria-hidden="true"></span>
+            <span id="spectrogramLiveText" data-i18n="visualizerLive">В эфире</span>
+          </div>
         </div>
         <div class="spectrogram-effect-switcher" id="spectrogramEffectSwitcher" role="group" aria-label="Эффекты спектрограммы" data-i18n-aria-label="spectrogramEffectAria">
           <button type="button" class="visualizer-effect-arrow" id="spectrogramEffectPrev" aria-label="Предыдущий эффект" data-i18n-aria-label="previousVisualizerEffect" title="Предыдущий эффект" data-i18n-title="previousVisualizerEffect">
             <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <span class="visualizer-effect-current"><span class="visualizer-effect-name" id="spectrogramEffectName" aria-live="polite">Classic Spectrum</span><span class="visualizer-effect-index" id="spectrogramEffectIndex" aria-hidden="true">01 / 15</span></span>
+          <span class="visualizer-effect-current"><span class="visualizer-effect-name" id="spectrogramEffectName" aria-live="polite">GTA</span><span class="visualizer-effect-index" id="spectrogramEffectIndex" aria-hidden="true">01 / 21</span></span>
           <button type="button" class="visualizer-effect-arrow" id="spectrogramEffectNext" aria-label="Следующий эффект" data-i18n-aria-label="nextVisualizerEffect" title="Следующий эффект" data-i18n-title="nextVisualizerEffect">
             <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -2186,7 +2207,7 @@
     <footer class="footer">
       <div class="footer-meta">
         <div class="footer-author"><span data-i18n="author">Автор</span>: <span class="author-name">Maxim Melnikov</span></div>
-        <div class="footer-version"><span data-i18n="versionLabel">Версия</span>: <span id="extensionVersion">5.2.96</span></div>
+        <div class="footer-version"><span data-i18n="versionLabel">Версия</span>: <span id="extensionVersion">5.2.105</span></div>
       </div>
       <a href="https://github.com/Maximka1993271" target="_blank" rel="noopener noreferrer" class="github-link">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">

@@ -6925,16 +6925,17 @@ html.expanded-window .header-actions {
 }
 
 
-/* Version 4.9.5.3 - keep the complete auto-genre explanation and confidence on one line.
-   The panel is widened to 620px; this text uses a compact readable size and never wraps. */
+/* Auto-genre descriptions must remain shrinkable; the player card owns their wrapping. */
 #autoGenreStatusDescription {
   display: block;
-  white-space: nowrap !important;
-  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
   text-overflow: clip;
   font-size: 9px !important;
   line-height: 1.3 !important;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
 }
 
 
@@ -8817,4 +8818,107 @@ html, body { overscroll-behavior-y: contain; }
 @media (max-width: 420px) {
   .ab-waveform-canvas { height: 48px; }
   .ab-waveform-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
+}
+
+/* 5.2.100 — align the spectrogram title/history and mirror the live state above its effect selector.
+ * Selector dimensions remain unchanged; this only changes header flow and alignment.
+ */
+.spectrogram-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.spectrogram-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.spectrogram-heading-row .spectrogram-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.spectrogram-heading-row .spectrogram-subtitle {
+  white-space: normal;
+}
+.spectrogram-live {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 1px 0 0;
+}
+.spectrogram-effect-switcher {
+  align-self: flex-end;
+  margin: 0;
+}
+@media (max-width: 340px) {
+  .spectrogram-heading-row { gap: 7px; }
+  .spectrogram-heading-row .spectrogram-title { font-size: 12px; }
+  .spectrogram-heading-row .spectrogram-subtitle { font-size: 9px; }
+}
+
+
+/* 5.2.105 — both visualization panels now share the exact same heading row and header gap.
+ * The LIVE badges use identical alignment/margins and both effect selectors sit 8px below.
+ * Existing effect selector and arrow dimensions are intentionally untouched.
+ */
+.visualizer-header,
+.spectrogram-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.visualization-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.visualization-heading-row .visualizer-copy,
+.visualization-heading-row .spectrogram-copy {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.visualization-heading-row .visualizer-subtitle,
+.visualization-heading-row .spectrogram-subtitle {
+  white-space: normal;
+}
+.visualization-heading-row .visualizer-live,
+.visualization-heading-row .spectrogram-live {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 1px 0 0;
+}
+.visualizer-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.visualizer-header-actions .visualizer-effect-switcher,
+.spectrogram-effect-switcher {
+  align-self: flex-end;
+  margin: 0;
+}
+/* Keep the established subtle lift of the spectrogram title only. */
+.spectrogram-heading-row .spectrogram-copy {
+  transform: translateY(-2px);
+}
+@media (max-width: 340px) {
+  .visualization-heading-row { gap: 7px; }
+  .visualization-heading-row .visualizer-title,
+  .visualization-heading-row .spectrogram-title { font-size: 12px; }
+  .visualization-heading-row .visualizer-subtitle,
+  .visualization-heading-row .spectrogram-subtitle { font-size: 9px; }
 }

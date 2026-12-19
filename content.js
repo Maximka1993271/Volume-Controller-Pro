@@ -1,5 +1,5 @@
 /*
- * EN: Content script. It renders the optional page volume badge and reads media title, track identity and optional page-published genre tags for synchronization.
+ * EN: Content script. It renders the optional page volume badge and reads media title, track identity, artwork and optional page-published genre tags for synchronization.
  * RU: Контент-скрипт. Он показывает необязательный индикатор громкости и читает название/ID трека и доступные жанровые теги страницы для синхронизации.
  * UK: Контент-скрипт. Він показує необов'язковий індикатор гучності та читає назву/ID треку й доступні жанрові теги сторінки для синхронізації.
  */
@@ -462,6 +462,92 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
     return cachedGenreHints.slice(0, 24);
   }
 
+  // EN: Resolve public album/video artwork from the supported player's own DOM and Open Graph metadata.
+  // RU: Получает публичную обложку альбома/видео из DOM подключённого плеера и Open Graph-метаданных.
+  // UK: Отримує публічну обкладинку альбому/відео з DOM підключеного плеєра та Open Graph-метаданих.
+  function normalizeArtworkUrl(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 4096) return '';
+    try {
+      const parsed = new URL(value.trim(), location.href);
+      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
+      return parsed.href.slice(0, 2048);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function getArtworkUrlFromNode(node) {
+    if (!node || typeof node.getAttribute !== 'function') return '';
+    const tagName = String(node.tagName || '').toLowerCase();
+    const values = [];
+    if (tagName === 'meta' || tagName === 'link') values.push(node.getAttribute('content'), node.getAttribute('href'));
+    if (tagName === 'img') {
+      values.push(node.currentSrc, node.getAttribute('src'), node.getAttribute('data-src'), node.getAttribute('data-lazy-src'));
+      const srcset = node.getAttribute('srcset') || node.getAttribute('data-srcset') || '';
+      if (srcset) {
+        const candidates = srcset.split(',').map((entry) => entry.trim().split(/\s+/)[0]).filter(Boolean);
+        values.unshift(...candidates.reverse());
+      }
+    }
+    if (tagName === 'video') values.push(node.getAttribute('poster'));
+    for (const value of values) {
+      const safe = normalizeArtworkUrl(value);
+      if (safe) return safe;
+    }
+    try {
+      const style = node.ownerDocument?.defaultView?.getComputedStyle(node);
+      const backgroundMatch = String(style?.backgroundImage || '').match(/url\([\"']?(.*?)[\"']?\)/i);
+      const safeBackground = normalizeArtworkUrl(backgroundMatch && backgroundMatch[1]);
+      if (safeBackground) return safeBackground;
+    } catch (_) {}
+    return '';
+  }
+
+  function getPageArtworkUrl(platform, videoId = '') {
+    const selectorsByPlatform = {
+      youtube: [
+        'ytmusic-player-bar img', 'ytmusic-player-bar .image', 'ytmusic-player-page img', 'ytmusic-player-page .image', 'ytmusic-player img',
+        'meta[property="og:image"]', 'meta[name="twitter:image"]', 'ytd-player video[poster]'
+      ],
+      spotify: [
+        '[data-testid="now-playing-widget"] img', '#now-playing-bar img',
+        '[data-testid="cover-art-image"]', '[data-testid="cover-art-image"] img',
+        '[data-testid="track-info-artwork"] img', 'meta[property="og:image"]'
+      ],
+      soundcloud: [
+        '.playbackSoundBadge__avatar img', '.playbackSoundBadge__avatar',
+        '.playControls__inner img', '.playbackSoundBadge img', 'meta[property="og:image"]'
+      ],
+      tiktok: ['meta[property="og:image"]', 'meta[name="twitter:image"]', 'video[poster]'],
+      twitch: ['meta[property="og:image"]', 'meta[name="twitter:image"]', 'video[poster]'],
+      kick: ['meta[property="og:image"]', 'meta[name="twitter:image"]', 'video[poster]']
+    };
+    const selectors = selectorsByPlatform[platform] || [];
+    for (const selector of selectors) {
+      try {
+        const node = document.querySelector(selector);
+        const artwork = getArtworkUrlFromNode(node);
+        if (artwork) return artwork;
+      } catch (_) {}
+    }
+    // Generic metadata fallback handles redesigned player layouts while remaining page-local.
+    for (const selector of [
+      'meta[property="og:image"]', 'meta[name="twitter:image"]',
+      'meta[property="twitter:image"]', 'meta[name="twitter:image:src"]', 'meta[name="thumbnail"]',
+      'meta[itemprop="thumbnailUrl"]', 'link[rel="image_src"]'
+    ]) {
+      try {
+        const artwork = getArtworkUrlFromNode(document.querySelector(selector));
+        if (artwork) return artwork;
+      } catch (_) {}
+    }
+    // YouTube publishes deterministic thumbnail URLs even when its player metadata is not mounted yet.
+    if (platform === 'youtube' && /^[A-Za-z0-9_-]{6,20}$/.test(String(videoId || ''))) {
+      return normalizeArtworkUrl(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`);
+    }
+    return '';
+  }
+
   // EN: Read current player metadata from supported DOM selectors; return no result until a real title/identity exists.
   // RU: Читает метаданные текущего плеера через поддерживаемые DOM-селекторы; возвращает пустой результат, пока данных нет.
   // UK: Читає метадані поточного плеєра через підтримувані DOM-селектори; повертає порожній результат, доки даних немає.
@@ -497,7 +583,7 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
       title = title.replace(/\s*[-|•]\s*YouTube\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 450);
       if (!title) return null;
       const trackId = `youtube:${videoId.slice(0, 160)}`;
-      return { trackId, title, platform: 'youtube', genreHints: getCachedPageGenreHints(`${trackId}\n${title}`) };
+      return { trackId, title, platform: 'youtube', artworkUrl: getPageArtworkUrl('youtube', videoId), genreHints: getCachedPageGenreHints(`${trackId}\n${title}`) };
     }
 
     if (hostname === 'open.spotify.com') {
@@ -559,7 +645,7 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
       // Add an explicit hint so Smart Audio Scenes can distinguish episodes from music reliably.
       // spotifyEpisode was resolved above from either the canonical URL or explicit player metadata.
       if (spotifyEpisode && !genreHints.includes('podcast episode')) genreHints.unshift('podcast episode');
-      return { trackId: identity.slice(0, 280), title: fullTitle.slice(0, 500), platform: 'spotify', genreHints: genreHints.slice(0, 24) };
+      return { trackId: identity.slice(0, 280), title: fullTitle.slice(0, 500), platform: 'spotify', artworkUrl: getPageArtworkUrl('spotify'), genreHints: genreHints.slice(0, 24) };
     }
 
     // Generic metadata bridge for supported stream/music services. It reads only public
@@ -601,6 +687,7 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
         trackId: `${platform}:${pathKey}`.slice(0, 280),
         title,
         platform,
+        artworkUrl: getPageArtworkUrl(platform),
         genreHints: getCachedPageGenreHints(`${platform}:${pathKey}\n${title}`)
       };
     }
@@ -618,7 +705,8 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
     const snapshot = getTrackSnapshot();
     if (!snapshot) return;
     const genreHints = Array.isArray(snapshot.genreHints) ? snapshot.genreHints.slice(0, 24) : [];
-    const key = `${snapshot.trackId}\n${snapshot.title}\n${genreHints.join('|')}`;
+    const artworkUrl = normalizeArtworkUrl(snapshot.artworkUrl || '');
+    const key = `${snapshot.trackId}\n${snapshot.title}\n${artworkUrl}\n${genreHints.join('|')}`;
     if (!force && key === lastTrackSnapshotKey) return;
     lastTrackSnapshotKey = key;
     const pending = vcpSafeSendMessage({
@@ -626,6 +714,7 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
       trackId: snapshot.trackId,
       title: snapshot.title,
       platform: snapshot.platform,
+      artworkUrl,
       genreHints
     }, stopTrackWatcher);
     // Non-context errors (for example, a sleeping service worker) are transient and may be ignored.

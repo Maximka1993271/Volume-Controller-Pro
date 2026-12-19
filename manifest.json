@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "5.2.96",
+  "version": "5.2.105",
   "description": "__MSG_extDescription__",
   "permissions": [
     "activeTab",
@@ -30,7 +30,7 @@
   "minimum_chrome_version": "116",
   "default_locale": "en",
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'"
+    "extension_pages": "script-src 'self'; object-src 'none'; img-src 'self' https: data: blob:;"
   },
-  "version_name": "5.2.96 - Professional Audio Control"
+  "version_name": "5.2.105"
 }

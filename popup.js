@@ -243,9 +243,13 @@ const autoGenreEnabledToggle = document.getElementById('autoGenreEnabledToggle')
 const autoGenreStatusCard = document.getElementById('autoGenreStatusCard');
 const autoGenreStatusTitle = document.getElementById('autoGenreStatusTitle');
 const autoGenreStatusDescription = document.getElementById('autoGenreStatusDescription');
-const autoGenreTrackTitle = document.getElementById('autoGenreTrackTitle');
 const autoGenreStatusBadge = document.getElementById('autoGenreStatusBadge');
 const autoGenreProfileDetails = document.getElementById('autoGenreProfileDetails');
+const mediaNowPlayingCard = document.getElementById('mediaNowPlayingCard');
+const mediaTrackArtwork = document.getElementById('mediaTrackArtwork');
+const mediaTrackArtworkFallback = document.getElementById('mediaTrackArtworkFallback');
+const mediaTrackTitle = document.getElementById('mediaTrackTitle');
+const mediaTrackPlatformBadge = document.getElementById('mediaTrackPlatformBadge');
 const nightModeToggle = document.getElementById('nightModeToggle');
 const quickNightModeToggle = document.getElementById('quickNightModeToggle');
 const quickBassBoostToggle = document.getElementById('quickBassBoostToggle');
@@ -456,6 +460,8 @@ const spectrogramCanvas = document.getElementById('spectrogramCanvas');
 const spectrogramEmpty = document.getElementById('spectrogramEmpty');
 const visualizerLive = document.getElementById('visualizerLive');
 const visualizerLiveText = document.getElementById('visualizerLiveText');
+const spectrogramLive = document.getElementById('spectrogramLive');
+const spectrogramLiveText = document.getElementById('spectrogramLiveText');
 const visualizerRmsFill = document.getElementById('visualizerRmsFill');
 const visualizerRmsValue = document.getElementById('visualizerRmsValue');
 const visualizerPeakFill = document.getElementById('visualizerPeakFill');
@@ -2183,6 +2189,7 @@ let autoGenreBassManualOverride = false; // false means AUTO by default
 let autoGenreVoiceManualOverride = false; // false means AUTO by default
 const GENRE_PARAMETER_MODE_VERSION = 1;
 let autoGenreStatus = { enabled: false, active: false, genre: null, confidence: 0, source: null, trackId: '', trackTitle: '', graphicEqBands: null, bassManualOverride: false, voiceManualOverride: false, state: 'disabled' };
+let mediaTrackMetadata = null;
 // Keep the newest offscreen profile update if it arrives while the popup is still loading preferences.
 let pendingLiveAutoGenreStatus = null;
 let nightModeEnabled = false;
@@ -4332,6 +4339,10 @@ function updateAllMessagesVisibilityUI() {
     visualizerLive.hidden = !showAllMessages;
     visualizerLive.setAttribute('aria-live', showAllMessages ? 'polite' : 'off');
   }
+  if (spectrogramLive) {
+    spectrogramLive.hidden = !showAllMessages;
+    spectrogramLive.setAttribute('aria-live', 'off');
+  }
 
   // Re-render each card using the master flag plus its individual preference.
   updateCaptureStatusIndicatorVisibilityUI();
@@ -5348,6 +5359,74 @@ async function resetStaleAutoGenreStatus() {
   }
 }
 
+function normalizeMediaArtworkUrl(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 2048) return '';
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch (_) {
+    return '';
+  }
+}
+
+function acceptMediaTrackMetadata(message) {
+  if (!message || typeof message !== 'object' || typeof message.title !== 'string' ||
+      typeof message.trackId !== 'string' || message.trackId.length > 280) {
+    mediaTrackMetadata = null;
+    updateMediaNowPlayingUI();
+    return;
+  }
+  const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+  if (Number.isInteger(currentTabId) && Number.isInteger(tabId) && tabId !== currentTabId) return;
+  mediaTrackMetadata = {
+    tabId,
+    trackId: message.trackId.slice(0, 280),
+    title: message.title.trim().slice(0, 500),
+    platform: ['youtube', 'spotify', 'soundcloud', 'tiktok', 'twitch', 'kick'].includes(message.platform) ? message.platform : '',
+    artworkUrl: normalizeMediaArtworkUrl(message.artworkUrl)
+  };
+  updateMediaNowPlayingUI();
+}
+
+function updateMediaNowPlayingUI() {
+  if (!mediaNowPlayingCard) return;
+  const trackIsCurrent = Boolean(mediaTrackMetadata && Number.isInteger(currentTabId) &&
+    (!Number.isInteger(mediaTrackMetadata.tabId) || mediaTrackMetadata.tabId === currentTabId));
+  const trackTitle = (trackIsCurrent ? mediaTrackMetadata?.title : '') || autoGenreStatus?.trackTitle || '';
+  const showGenreInfo = autoGenreEnabled && autoGenreStatus?.active === true;
+  mediaNowPlayingCard.hidden = !trackIsCurrent && !trackTitle && !showGenreInfo;
+  if (mediaTrackTitle) mediaTrackTitle.textContent = trackTitle || t('mediaTrackUnavailable');
+  if (mediaTrackTitle) mediaTrackTitle.title = trackTitle;
+  if (mediaTrackPlatformBadge) {
+    const platformLabels = { youtube: 'YouTube', spotify: 'Spotify', soundcloud: 'SoundCloud', tiktok: 'TikTok', twitch: 'Twitch', kick: 'Kick' };
+    const label = trackIsCurrent ? (platformLabels[mediaTrackMetadata.platform] || '') : '';
+    mediaTrackPlatformBadge.textContent = label;
+    mediaTrackPlatformBadge.hidden = !label;
+  }
+  if (mediaTrackArtwork) {
+    mediaTrackArtwork.alt = t('mediaArtworkAlt');
+    const artworkUrl = trackIsCurrent ? mediaTrackMetadata.artworkUrl : '';
+    const currentSrc = mediaTrackArtwork.getAttribute('src') || '';
+    if (artworkUrl) {
+      if (currentSrc !== artworkUrl) mediaTrackArtwork.src = artworkUrl;
+      mediaTrackArtwork.hidden = false;
+      if (mediaTrackArtworkFallback) mediaTrackArtworkFallback.hidden = true;
+    } else {
+      mediaTrackArtwork.removeAttribute('src');
+      mediaTrackArtwork.hidden = true;
+      if (mediaTrackArtworkFallback) mediaTrackArtworkFallback.hidden = false;
+    }
+  }
+}
+
+if (mediaTrackArtwork) {
+  mediaTrackArtwork.addEventListener('error', () => {
+    mediaTrackArtwork.hidden = true;
+    if (mediaTrackArtworkFallback) mediaTrackArtworkFallback.hidden = false;
+  });
+}
+
 function updateAutoGenreStatusUI() {
   const setTextIfChanged = (element, value) => {
     if (element && element.textContent !== value) element.textContent = value;
@@ -5372,21 +5451,15 @@ function updateAutoGenreStatusUI() {
     quickRgbGlowToggle.disabled = !settingsPreferencesReady;
     quickRgbGlowToggle.setAttribute('aria-label', t('rgbGlow'));
   }
+  updateMediaNowPlayingUI();
   if (!autoGenreStatusCard || !autoGenreStatusTitle || !autoGenreStatusDescription || !autoGenreStatusBadge) return;
   // The genre card also communicates the active audio profile, so the master
   // message filter must not hide this persistent status surface.
   autoGenreStatusCard.hidden = !autoGenreEnabled;
   if (!autoGenreEnabled) {
     if (autoGenreProfileDetails) autoGenreProfileDetails.hidden = true;
-    if (autoGenreTrackTitle) autoGenreTrackTitle.hidden = true;
     return;
   }
-  if (autoGenreTrackTitle) {
-    setTextIfChanged(autoGenreTrackTitle, autoGenreStatus.trackTitle ? t('autoGenreCurrentTrack', { track: autoGenreStatus.trackTitle }) : '');
-    autoGenreTrackTitle.hidden = !autoGenreStatus.active || !autoGenreStatus.trackTitle;
-    autoGenreTrackTitle.title = autoGenreStatus.trackTitle || '';
-  }
-
   const genre = typeof autoGenreStatus.genre === 'string' &&
     Object.prototype.hasOwnProperty.call(AUTO_GENRE_LABELS, autoGenreStatus.genre)
     ? autoGenreStatus.genre : null;
@@ -5401,7 +5474,9 @@ function updateAutoGenreStatusUI() {
     // The description communicates how it was detected, while the badge stays a short AUTO marker.
     const genreLabel = t(AUTO_GENRE_LABELS[genre]);
     setTextIfChanged(autoGenreStatusTitle, genreLabel);
-    autoGenreStatusTitle.title = genreLabel;
+    // The visible heading already exposes the genre; avoid a native tooltip
+    // that can appear outside the compact player card near the popup edge.
+    autoGenreStatusTitle.removeAttribute('title');
     const detectedFromKey = autoGenreStatus.source === 'metadata'
       ? 'autoGenreDetectedFromMetadata'
       : (autoGenreStatus.source === 'title' ? 'autoGenreDetectedFromTitle' : 'autoGenreDetectedFromAudio');
@@ -9039,13 +9114,16 @@ function updateSpectrumLevelMeters() {
 }
 
 function updateVisualizerLiveStatus() {
-  if (!visualizerLive || !visualizerLiveText) return;
   const running = spectrumState.captureActive && visualizerAnimationEnabled;
-  visualizerLive.classList.toggle('active', running);
-  visualizerLive.classList.toggle('idle', !running);
-  visualizerLiveText.textContent = spectrumState.captureActive && !visualizerAnimationEnabled
+  const statusText = spectrumState.captureActive && !visualizerAnimationEnabled
     ? t('visualizerPaused')
     : (running ? t('visualizerLive') : t('visualizerIdle'));
+  for (const [liveElement, textElement] of [[visualizerLive, visualizerLiveText], [spectrogramLive, spectrogramLiveText]]) {
+    if (!liveElement || !textElement) continue;
+    liveElement.classList.toggle('active', running);
+    liveElement.classList.toggle('idle', !running);
+    textElement.textContent = statusText;
+  }
 }
 
 // EN: Visualization messages are normalized before they reach the canvas renderers.
@@ -9274,6 +9352,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (!sender || sender.id !== chrome.runtime.id) return;
   // Track metadata is a service-worker notification. It only updates the suggestion UI; it never applies a profile.
   if (message && message.type === 'TRACK_PROFILE_TRACK_CHANGED' && !sender.tab) {
+    acceptMediaTrackMetadata(message);
     void handleTrackProfileTrackChanged(message);
     return;
   }
@@ -9320,6 +9399,9 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes.smartScenesEnabled) {
     smartScenesEnabled = changes.smartScenesEnabled.newValue !== false;
     updateSmartSceneStatusUI();
+  }
+  if (areaName === 'session' && changes.mediaTrackMetadata) {
+    acceptMediaTrackMetadata(changes.mediaTrackMetadata.newValue);
   }
   if (areaName !== 'session' || !changes.autoGenreStatus) return;
   const nextStatus = changes.autoGenreStatus.newValue;
@@ -9632,9 +9714,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     ]);
     trackProfileStore = VCPTrackProfiles.normalizeStore(savedPreferences.trackAudioProfiles);
     updateTrackProfileCardUI();
-    const sessionStatus = await chrome.storage.session.get(['autoGenreStatus', 'smartSceneStatus']).catch(() => ({}));
+    const sessionStatus = await chrome.storage.session.get(['autoGenreStatus', 'smartSceneStatus', 'mediaTrackMetadata']).catch(() => ({}));
     if (sessionStatus && sessionStatus.autoGenreStatus) savedPreferences.autoGenreStatus = sessionStatus.autoGenreStatus;
     if (sessionStatus && sessionStatus.smartSceneStatus) savedPreferences.smartSceneStatus = sessionStatus.smartSceneStatus;
+    if (sessionStatus && sessionStatus.mediaTrackMetadata) acceptMediaTrackMetadata(sessionStatus.mediaTrackMetadata);
     recentSettingsChanges = Array.isArray(savedPreferences.recentSettingsChanges)
       ? savedPreferences.recentSettingsChanges.filter((item) => item && typeof item.id === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,100}$/.test(item.id) &&
           typeof item.category === 'string' && typeof item.label === 'string' && item.label.length <= 100 &&
@@ -10178,6 +10261,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     currentTabId = tab.id;
+    if (mediaTrackMetadata && Number.isInteger(mediaTrackMetadata.tabId) && mediaTrackMetadata.tabId !== currentTabId) {
+      mediaTrackMetadata = null;
+    }
+    updateMediaNowPlayingUI();
     currentTabUrl = typeof tab.url === 'string' ? tab.url : '';
     currentTabPlatform = getSupportedPlatformForUrl(currentTabUrl);
     currentTabIsSpotifyWebPlayer = currentTabPlatform === 'spotify';
@@ -10273,6 +10360,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (liveText) liveText.textContent = t('showcaseDemoBadge');
       const live = document.getElementById('visualizerLive');
       if (live) live.classList.add('is-demo');
+      const spectrogramLiveText = document.getElementById('spectrogramLiveText');
+      if (spectrogramLiveText) spectrogramLiveText.textContent = t('showcaseDemoBadge');
+      const spectrogramLive = document.getElementById('spectrogramLive');
+      if (spectrogramLive) spectrogramLive.classList.add('is-demo');
     }
   }
 });
@@ -10494,7 +10585,7 @@ if (voiceBoostAutoBadge) voiceBoostAutoBadge.addEventListener('click', (event) =
 // RU: Синхронизирует элементы визуализации, значения и доступные подписи.
 // UK: Синхронізує елементи візуалізації, значення та доступні підписи.
 const VISUALIZER_EFFECT_LABELS = {
-  bars: 'effectClassicSpectrum', line: 'visualizerStyleLine', wave: 'visualizerStyleWave', garland: 'visualizerStyleGarland',
+  bars: 'visualizerStyleBars', line: 'visualizerStyleLine', wave: 'visualizerStyleWave', garland: 'visualizerStyleGarland',
   mirror: 'visualizerStyleMirror', dots: 'visualizerStyleDots', area: 'visualizerStyleArea',
   radial: 'visualizerStyleRadial', segments: 'visualizerStyleSegments',
   peakline: 'visualizerStylePeakline', ribbon: 'visualizerStyleRibbon', mountain: 'visualizerStyleMountain',
@@ -10503,7 +10594,7 @@ const VISUALIZER_EFFECT_LABELS = {
   lasers: 'visualizerStyleLasers', constellation: 'visualizerStyleConstellation', hologram: 'visualizerStyleHologram', glitch: 'visualizerStyleGlitch'
 };
 const SPECTROGRAM_EFFECT_LABELS = {
-  gta: 'effectClassicSpectrum', neon: 'paletteNeon', ocean: 'paletteOcean', fire: 'paletteFire',
+  gta: 'paletteGta', neon: 'paletteNeon', ocean: 'paletteOcean', fire: 'paletteFire',
   mono: 'paletteMono', aurora: 'paletteAurora', plasma: 'palettePlasma', ice: 'paletteIce',
   matrix: 'paletteMatrix', sunset: 'paletteSunset', candy: 'paletteCandy', toxic: 'paletteToxic',
   copper: 'paletteCopper', deep: 'paletteDeepSpace', rose: 'paletteRose', holo: 'paletteHolographic', infrared: 'paletteInfrared',
@@ -10639,8 +10730,8 @@ function updateVisualizerSettingsUI({ clearHistory = false, redraw = false, redr
     const garlandOption = visualizerPaletteSelect.querySelector('option[value="garland"]');
     if (garlandOption) garlandOption.disabled = !holidayModeActive;
   }
-  if (visualizerEffectName) visualizerEffectName.textContent = t(VISUALIZER_EFFECT_LABELS[displayedVisualizerStyle] || 'effectClassicSpectrum');
-  if (spectrogramEffectName) spectrogramEffectName.textContent = t(SPECTROGRAM_EFFECT_LABELS[displayedSpectrogramPalette] || 'effectClassicSpectrum');
+  if (visualizerEffectName) visualizerEffectName.textContent = t(VISUALIZER_EFFECT_LABELS[displayedVisualizerStyle] || 'visualizerStyleBars');
+  if (spectrogramEffectName) spectrogramEffectName.textContent = t(SPECTROGRAM_EFFECT_LABELS[displayedSpectrogramPalette] || 'paletteGta');
   const visualizerIndex = VISUALIZER_STYLES.indexOf(displayedVisualizerStyle) + 1;
   const spectrogramIndex = SPECTROGRAM_PALETTES.indexOf(displayedSpectrogramPalette) + 1;
   if (visualizerEffectIndex) visualizerEffectIndex.textContent = `${String(visualizerIndex).padStart(2, '0')} / ${String(VISUALIZER_STYLES.length).padStart(2, '0')}`;
@@ -10871,7 +10962,7 @@ async function setSpectrogramPaletteMode(nextPalette) {
   const previous = spectrogramPaletteMode;
   spectrogramPaletteMode = nextPalette;
   if (spectrogramPaletteSelect) spectrogramPaletteSelect.value = nextPalette;
-  if (spectrogramEffectName) spectrogramEffectName.textContent = t(SPECTROGRAM_EFFECT_LABELS[nextPalette] || 'effectClassicSpectrum');
+  if (spectrogramEffectName) spectrogramEffectName.textContent = t(SPECTROGRAM_EFFECT_LABELS[nextPalette] || 'paletteGta');
   if (spectrogramEffectIndex) {
     const index = SPECTROGRAM_PALETTES.indexOf(nextPalette) + 1;
     spectrogramEffectIndex.textContent = `${String(index).padStart(2, '0')} / ${String(SPECTROGRAM_PALETTES.length).padStart(2, '0')}`;
@@ -10884,7 +10975,7 @@ async function setSpectrogramPaletteMode(nextPalette) {
   } catch (error) {
     spectrogramPaletteMode = previous;
     if (spectrogramPaletteSelect) spectrogramPaletteSelect.value = previous;
-    if (spectrogramEffectName) spectrogramEffectName.textContent = t(SPECTROGRAM_EFFECT_LABELS[previous] || 'effectClassicSpectrum');
+    if (spectrogramEffectName) spectrogramEffectName.textContent = t(SPECTROGRAM_EFFECT_LABELS[previous] || 'paletteGta');
     if (spectrogramEffectIndex) {
       const index = SPECTROGRAM_PALETTES.indexOf(previous) + 1;
       spectrogramEffectIndex.textContent = `${String(index).padStart(2, '0')} / ${String(SPECTROGRAM_PALETTES.length).padStart(2, '0')}`;

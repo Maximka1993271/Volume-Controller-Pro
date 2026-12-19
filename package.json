@@ -1,7 +1,7 @@
 {
   "name": "volume-controller-pro-build",
   "private": true,
-  "version": "5.2.96",
+  "version": "5.2.105",
   "description": "Build and regression test tooling for Volume Controller Pro.",
   "engines": {
     "node": ">=20"
@@ -13,7 +13,7 @@
     "test:ab-waveform": "node tests/ab-waveform-tests.cjs",
     "test:quality-smoke": "node tests/quality-smoke-tests.cjs",
     "test:compatibility": "node tests/compatibility-regression-tests.cjs",
-    "test:all": "node tests/sound-presets-tests.cjs && node tests/track-profiles-tests.cjs && node tests/seasonal-default-tests.cjs && node tests/ab-waveform-tests.cjs && node tests/quality-smoke-tests.cjs && node tests/compatibility-regression-tests.cjs && node tests/processed-output-boost-default-tests.cjs && node tests/voice-dynamics-vad-tests.cjs && node tests/audio-path-regression-tests.cjs && node tests/volume-persistence-race-tests.cjs && node tests/profile-presets-light-theme-tests.cjs && node tests/profiles-reserve-light-theme-tests.cjs && node tests/capture-lifecycle-regression-tests.cjs && node tests/ab-audio-controls-light-theme-tests.cjs",
+    "test:all": "node tests/settings-category-order-tests.cjs && node tests/media-artwork-ui-tests.cjs && node tests/visualizer-spectrogram-header-tests.cjs && node tests/ab-audio-controls-light-theme-tests.cjs && node tests/ab-waveform-tests.cjs && node tests/active-graph-self-calibration-tests.cjs && node tests/audio-path-regression-tests.cjs && node tests/audio-worklet-resilience-tests.cjs && node tests/capture-lifecycle-regression-tests.cjs && node tests/compatibility-regression-tests.cjs && node tests/device-calibration-safety-tests.cjs && node tests/dynamics-compressor-makeup-tests.cjs && node tests/eq-headroom-region-tests.cjs && node tests/loudness-meter-worklet-tests.cjs && node tests/night-mode-routing-tests.cjs && node tests/optional-dsp-routing-tests.cjs && node tests/processed-output-boost-default-tests.cjs && node tests/profile-presets-light-theme-tests.cjs && node tests/profiles-reserve-light-theme-tests.cjs && node tests/quality-smoke-tests.cjs && node tests/seasonal-default-tests.cjs && node tests/sound-presets-tests.cjs && node tests/spatial-room-impulse-tests.cjs && node tests/track-profiles-tests.cjs && node tests/true-peak-limiter-worklet-tests.cjs && node tests/voice-dynamics-vad-tests.cjs && node tests/voice-vad-tests.cjs && node tests/volume-persistence-race-tests.cjs",
     "test:voice-dynamics-vad": "node tests/voice-dynamics-vad-tests.cjs",
     "test": "npm run test:all",
     "test:processed-output-boost-defaults": "node tests/processed-output-boost-default-tests.cjs",
@@ -22,7 +22,14 @@
     "test:capture-lifecycle": "node tests/capture-lifecycle-regression-tests.cjs",
     "test:light-theme-profile-presets": "node tests/profile-presets-light-theme-tests.cjs",
     "test:light-theme-profiles-reserve": "node tests/profiles-reserve-light-theme-tests.cjs",
-    "test:ab-audio-controls-light-theme": "node tests/ab-audio-controls-light-theme-tests.cjs"
+    "test:ab-audio-controls-light-theme": "node tests/ab-audio-controls-light-theme-tests.cjs",
+    "build:production": "node developer/scripts/build-production.mjs",
+    "build:production:zip": "bash developer/scripts/build-production-zip.sh",
+    "test:e2e:edge": "python developer/scripts/e2e-extension.py --browser edge",
+    "test:e2e:chromium": "python developer/scripts/e2e-extension.py --browser chromium",
+    "test:media-artwork": "node tests/media-artwork-ui-tests.cjs",
+    "test:settings-category-order": "node tests/settings-category-order-tests.cjs",
+    "test:visualizer-spectrogram-header": "node tests/visualizer-spectrogram-header-tests.cjs"
   },
   "devDependencies": {
     "terser": "5.44.0"
