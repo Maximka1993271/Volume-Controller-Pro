@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '..');
 const css = fs.readFileSync(path.join(root, 'design-refresh.css'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 function ruleBody(selector) {
   for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
@@ -31,7 +32,8 @@ function contrastRatio(foreground, background) {
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
 
-assert.equal(manifest.version, '5.2.96', 'manifest version must identify the light-theme contrast fix');
+assert.match(manifest.version, /^\d+\.\d+\.\d+$/, 'manifest must contain a valid release version');
+assert.equal(manifest.version, packageJson.version, 'manifest and package versions must stay synchronized');
 for (const id of [
   'audioCompareStatus', 'abWaveformTitle', 'abWaveformLiveState',
   'abWaveformProcessedPeak', 'abWaveformOriginalPeak',

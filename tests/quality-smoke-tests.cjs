@@ -14,13 +14,13 @@ const readme = readProjectFile('README.md');
 
 assert.equal(manifest.manifest_version, 3, 'the extension must remain Manifest V3');
 assert.equal(manifest.version, packageJson.version, 'manifest and package versions must match');
-assert.equal(packageJson.version, '5.2.96', 'manifest, package and current release metadata must stay synchronized');
+assert.match(packageJson.version, /^\d+\.\d+\.\d+$/, 'package metadata must contain a valid release version');
 assert.match(readme, /Microsoft Edge/);
-assert.match(readme, /Primary target browser[^\n]*159\.0\.4402\.55/);
+assert.match(readme, /Microsoft Edge 159\.0\.4402\.55/);
 assert.match(readme, /npm run test:all/);
 assert.match(readme, /ручн|Ручн/);
-assert.ok(fs.existsSync(path.join(projectRoot, 'Full Readme.md')), 'the supplied full README must be included');
-assert.ok(fs.existsSync(path.join(projectRoot, 'TODO.md')), 'the README-referenced TODO checklist must be included');
+assert.ok(fs.existsSync(path.join(projectRoot, 'CHANGELOG.md')), 'the historical changelog must be included');
+assert.ok(fs.existsSync(path.join(projectRoot, 'developer', 'TODO.md')), 'the developer TODO checklist must be included');
 assert.match(readme, /не заменяют ручную приёмку/);
 assert.equal(packageJson.scripts.test, 'npm run test:all', 'npm test should run the full regression suite');
 assert.match(packageJson.scripts['test:all'], /audio-path-regression-tests\.cjs/);
@@ -29,6 +29,9 @@ assert.match(packageJson.scripts['test:all'], /capture-lifecycle-regression-test
 assert.match(packageJson.scripts['test:all'], /profile-presets-light-theme-tests\.cjs/);
 assert.match(packageJson.scripts['test:all'], /profiles-reserve-light-theme-tests\.cjs/);
 assert.match(packageJson.scripts['test:all'], /ab-audio-controls-light-theme-tests\.cjs/);
+assert.ok(fs.existsSync(path.join(projectRoot, 'LICENSE')), 'LICENSE must exist');
+const executableTests = fs.readdirSync(path.join(projectRoot, 'tests')).filter((name) => name.endsWith('.cjs') && name !== 'test-helpers.cjs');
+for (const testFile of executableTests) assert.ok(packageJson.scripts['test:all'].includes(`tests/${testFile}`), `test:all must include ${testFile}`);
 assert.match(html, new RegExp(`<span id="extensionVersion">${manifest.version.replaceAll('.', '\\.')}<\\/span>`), 'HTML fallback version must match the manifest');
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
