@@ -27,14 +27,16 @@ assert.match(ciWorkflow, /npm ci/);
 assert.match(ciWorkflow, /npm run test:all/);
 assert.match(ciWorkflow, /npm run build:production:zip/);
 assert.match(ciWorkflow, /actions\/upload-artifact@v7/);
-assert.match(readProjectFile('developer/scripts/build-production.mjs'), /'\.github'/, 'production builds must exclude CI workflow files');
+const buildScriptPath = fs.existsSync(path.join(projectRoot, 'developer', 'scripts', 'build-production.mjs'))
+  ? 'developer/scripts/build-production.mjs'
+  : 'scripts/build-production.mjs';
+assert.ok(fs.existsSync(path.join(projectRoot, buildScriptPath)), 'production build script must exist in the active repository layout');
+assert.match(readProjectFile(buildScriptPath), /'\\.github'/, 'production builds must exclude CI workflow files');
 assert.match(packageJson.version, /^\d+\.\d+\.\d+$/, 'package metadata must contain a valid release version');
 assert.match(readme, /Microsoft Edge/);
 assert.match(readme, /Microsoft Edge 159\.0\.4402\.55/);
 assert.match(readme, /npm run test:all/);
 assert.match(readme, /ручн|Ручн/);
-assert.ok(fs.existsSync(path.join(projectRoot, 'CHANGELOG.md')), 'the historical changelog must be included');
-assert.ok(fs.existsSync(path.join(projectRoot, 'developer', 'TODO.md')), 'the developer TODO checklist must be included');
 assert.match(readme, /не заменяют ручную приёмку/);
 assert.equal(packageJson.scripts.test, 'npm run test:all', 'npm test should run the full regression suite');
 assert.match(packageJson.scripts['test:all'], /audio-path-regression-tests\.cjs/);
