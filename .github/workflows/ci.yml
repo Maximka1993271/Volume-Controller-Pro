@@ -1,0 +1,72 @@
+name: Volume Controller Pro CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test and build (Node.js ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version:
+          - 20.x
+          - 22.x
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --package-lock=false --ignore-scripts --no-audit --no-fund
+          fi
+
+      - name: Validate extension version
+        run: |
+          node -e "const fs=require('node:fs'); const m=JSON.parse(fs.readFileSync('manifest.json','utf8')); if (m.version !== '5.2.105') { console.error('Unexpected extension version:', m.version); process.exit(1); } console.log('Extension version:', m.version);"
+
+      - name: Run regression tests
+        run: npm run test:all
+
+      - name: Build and validate production ZIP
+        shell: bash
+        run: |
+          OUTPUT="$RUNNER_TEMP/Volume_Controller_Pro_5.2.105_node-${{ matrix.node-version }}_production.zip"
+          node scripts/build-production.mjs --output "$OUTPUT"
+          sha256sum "$OUTPUT" > "$OUTPUT.sha256"
+          cat "$OUTPUT.sha256"
+
+      - name: Upload production artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Volume-Controller-Pro-5.2.105-Node-${{ matrix.node-version }}
+          path: |
+            ${{ runner.temp }}/Volume_Controller_Pro_5.2.105_node-${{ matrix.node-version }}_production.zip
+            ${{ runner.temp }}/Volume_Controller_Pro_5.2.105_node-${{ matrix.node-version }}_production.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
