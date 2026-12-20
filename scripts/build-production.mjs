@@ -5,7 +5,21 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const projectDir = path.resolve(scriptDir, '..', '..');
+const projectCandidates = [
+  path.resolve(scriptDir, '..'),
+  path.resolve(scriptDir, '..', '..')
+];
+let projectDir = null;
+for (const candidate of projectCandidates) {
+  try {
+    await fs.access(path.join(candidate, 'manifest.json'));
+    projectDir = candidate;
+    break;
+  } catch {
+    // This script can live in either /scripts or /developer/scripts.
+  }
+}
+if (!projectDir) throw new Error('Could not locate the extension project root (manifest.json not found).');
 const parentDir = path.dirname(projectDir);
 const projectName = path.basename(projectDir);
 const manifestPath = path.join(projectDir, 'manifest.json');
