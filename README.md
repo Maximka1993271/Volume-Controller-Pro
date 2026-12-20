@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases/download/5.2.105/Volume.Controller.Pro.v5.2.105l.zip"><strong>⬇ Скачать последнюю версию</strong></a>
+  <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases/download/5.2.105/Volume.Controller.Pro.v5.2.105.zip"><strong>⬇ Скачать последнюю версию</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases">Все релизы</a>
   &nbsp;·&nbsp;
