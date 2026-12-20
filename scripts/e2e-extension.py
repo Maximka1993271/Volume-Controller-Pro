@@ -24,10 +24,10 @@ from pathlib import Path
 try:
     from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 except ImportError as exc:  # pragma: no cover - environment setup path
-    print("Playwright is missing. Install it with: python -m pip install -r developer/requirements-e2e.txt", file=sys.stderr)
+    print("Playwright is missing. Install it with: python -m pip install -r scripts/requirements-e2e.txt", file=sys.stderr)
     raise SystemExit(2) from exc
 
-PROJECT_DIR = Path(__file__).resolve().parents[2]
+PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 
 def parse_args() -> argparse.Namespace:
