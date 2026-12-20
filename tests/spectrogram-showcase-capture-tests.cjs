@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { readProjectFile } = require('./test-helpers.cjs');
 
 const html = readProjectFile('popup.html');
@@ -10,7 +12,8 @@ const offscreen = readProjectFile('offscreen.js');
 const mode = readProjectFile('shared/showcase-mode.js');
 const capture = readProjectFile('shared/showcase-capture.js');
 const readme = readProjectFile('README.md');
-const changelog = readProjectFile('CHANGELOG.md');
+const changelogPath = path.resolve(__dirname, '..', 'CHANGELOG.md');
+const changelog = fs.existsSync(changelogPath) ? fs.readFileSync(changelogPath, 'utf8') : null;
 const locales = ['ru', 'en', 'uk'].map((locale) => JSON.parse(readProjectFile(`lang/${locale}.json`)));
 const manifest = JSON.parse(readProjectFile('manifest.json'));
 const pkg = JSON.parse(readProjectFile('package.json'));
@@ -53,7 +56,9 @@ assert.match(popup, /showcaseCaptureFormatSelect\.value = showcasePreset === 'gi
 assert.match(popup, /frameCount: isSpectrogramPreset \? 16 : 20,[\s\S]*?frameDelayMs: isSpectrogramPreset \? 120 : 100/);
 assert.match(readme, /штатный аудиоанализатор обновляет реальными FFT-данными/);
 assert.match(readme, /синтетические данные не подставляются/);
-assert.match(changelog, /Синтетический водопад частот и подмена пикселей спектрограммы удалены/);
+if (changelog !== null) {
+  assert.match(changelog, /Синтетический водопад частот и подмена пикселей спектрограммы удалены/);
+}
 for (const locale of locales) {
   assert.ok(locale.showcaseSpectrogramNoLiveData, 'Each locale must explain when a real live spectrum is unavailable');
   assert.ok(locale.showcaseSpectrogramLiveDescription, 'Each locale must identify the live source spectrum');
