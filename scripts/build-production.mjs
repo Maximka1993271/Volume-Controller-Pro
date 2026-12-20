@@ -17,18 +17,18 @@ const outputArgIndex = process.argv.indexOf('--output');
 const outputZip = outputArgIndex >= 0 && process.argv[outputArgIndex + 1]
   ? path.resolve(process.argv[outputArgIndex + 1])
   : defaultOutput;
-const noMinify = process.argv.includes('--no-minify');
+const minifyRequested = process.argv.includes('--minify');
+const noMinify = !minifyRequested;
 let minify = null;
-if (!noMinify) {
+if (minifyRequested) {
   try {
     ({ minify } = await import('terser'));
   } catch (error) {
-    throw new Error(`Terser is not installed. Run npm install, or use --no-minify for an offline package.
-${error.message}`);
+    throw new Error(`Optional Terser minification was requested but Terser is not installed. Use the dependency-free default build, or install terser@5.44.0 locally.\n${error.message}`);
   }
 }
 
-const EXCLUDED_DIRS = new Set(['developer', 'tests', 'scripts', '.git', 'node_modules', '__pycache__']);
+const EXCLUDED_DIRS = new Set(['developer', 'tests', 'scripts', '.github', '.git', 'node_modules', '__pycache__']);
 const EXCLUDED_FILES = new Set([
   'Claude_Volume_Controller_Pro_Audit_Report.txt',
   'package.json',
@@ -55,7 +55,8 @@ async function listRuntimeJs(dir, relative = '') {
 
 async function copyProductionTree(sourceDir, targetDir) {
   await fs.mkdir(targetDir, { recursive: true });
-  const entries = await fs.readdir(sourceDir, { withFileTypes: true });
+  const entries = (await fs.readdir(sourceDir, { withFileTypes: true }))
+    .sort((left, right) => left.name.localeCompare(right.name, 'en')); 
   for (const entry of entries) {
     if (entry.isDirectory() && EXCLUDED_DIRS.has(entry.name)) continue;
     if (entry.isFile() && EXCLUDED_FILES.has(entry.name)) continue;
@@ -67,6 +68,24 @@ async function copyProductionTree(sourceDir, targetDir) {
       await fs.copyFile(source, target);
     }
   }
+}
+
+// Normalize ZIP input metadata so identical source trees produce byte-identical archives.
+async function normalizeProductionTreeMetadata(dir) {
+  const fixedTime = new Date('1980-01-01T00:00:00.000Z');
+  const entries = (await fs.readdir(dir, { withFileTypes: true }))
+    .sort((left, right) => left.name.localeCompare(right.name, 'en'));
+  for (const entry of entries) {
+    const target = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await normalizeProductionTreeMetadata(target);
+      await fs.chmod(target, 0o755);
+    } else if (entry.isFile()) {
+      await fs.chmod(target, 0o644);
+    }
+    await fs.utimes(target, fixedTime, fixedTime);
+  }
+  await fs.utimes(dir, fixedTime, fixedTime);
 }
 
 function checkSyntax(filePath) {
@@ -81,6 +100,7 @@ const stagedProject = path.join(tempRoot, projectName);
 
 try {
   await copyProductionTree(projectDir, stagedProject);
+  await normalizeProductionTreeMetadata(stagedProject);
   if (!(await fs.stat(path.join(stagedProject, 'manifest.json')).catch(() => null))) {
     throw new Error('Production staging folder is missing manifest.json at its root.');
   }
@@ -121,9 +141,10 @@ try {
 
   await fs.mkdir(path.dirname(outputZip), { recursive: true });
   await fs.rm(outputZip, { force: true });
-  const zip = spawnSync('zip', ['-qr', outputZip, projectName], {
+  const zip = spawnSync('zip', ['-X', '-q', '-r', outputZip, projectName], {
     cwd: tempRoot,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    env: { ...process.env, TZ: 'UTC' }
   });
   if (zip.status !== 0) throw new Error(`zip failed: ${zip.stderr || zip.stdout}`);
 
@@ -134,7 +155,7 @@ try {
   const entries = listing.stdout.split(/\r?\n/).filter(Boolean);
   const requiredManifest = `${projectName}/manifest.json`;
   if (!entries.includes(requiredManifest)) throw new Error(`Production ZIP must contain ${requiredManifest} at the package root.`);
-  const forbidden = entries.filter((entry) => /^(?:[^/]+\/)?(?:developer|tests|scripts)\//.test(entry) || /(?:^|\/)(?:CHANGELOG|Full Readme)\.md$/.test(entry));
+  const forbidden = entries.filter((entry) => /^(?:[^/]+\/)?(?:developer|tests|scripts|\.github)\//.test(entry) || /(?:^|\/)(?:CHANGELOG|Full Readme)\.md$/.test(entry));
   if (forbidden.length) throw new Error(`Production ZIP contains development or duplicate documentation files: ${forbidden.join(', ')}`);
 
   const reduction = noMinify ? '0.0' : ((1 - minifiedBytes / originalBytes) * 100).toFixed(1);
@@ -145,6 +166,7 @@ try {
     console.log(`Minified ${jsFiles.length} runtime JavaScript files: ${originalBytes} -> ${minifiedBytes} bytes (${reduction}% reduction).`);
   }
   console.log(`Production ZIP root verified: ${projectName}/manifest.json`);
+  console.log('ZIP timestamps, permissions and traversal order normalized for reproducible output.');
   console.log('Excluded developer tooling and historical documentation verified.');
   console.log('JavaScript syntax and ZIP integrity checks passed.');
 } finally {
