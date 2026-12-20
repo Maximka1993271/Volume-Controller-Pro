@@ -70,8 +70,8 @@ var VCPSoundPresets = (() => {
     peakLimiterEnabled: true,
     peakLimiterMode: 'auto',
     protectionMode: 'balanced',
-    spatialEffectsMode: 'manual',
-    spatialEffectsModeCustomized: true,
+    spatialEffectsMode: 'auto',
+    spatialEffectsModeCustomized: false,
     nightModeEnabled: false,
     stereoWidth: 100,
     crossfeedEnabled: false,
@@ -196,8 +196,8 @@ var VCPSoundPresets = (() => {
       bassEnhancerAmount: numberOr('bassEnhancerAmount', 25, 0, 100),
       spatialEnabled: booleanOr('spatialEnabled', false),
       spatialAmount: numberOr('spatialAmount', 20, 0, 100),
-      autoGenreBassManualOverride: true,
-      autoGenreVoiceManualOverride: true
+      autoGenreBassManualOverride: raw.autoGenreBassManualOverride === true,
+      autoGenreVoiceManualOverride: raw.autoGenreVoiceManualOverride === true
     };
   }
 

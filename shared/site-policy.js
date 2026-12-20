@@ -130,9 +130,12 @@
     const segment = first.toLowerCase();
     const blocked = new Set(['terms', 'privacy', 'login', 'signup', 'settings']);
     const mediaDirectories = new Set(['categories', 'category', 'video', 'videos', 'live', 'browse', 'search', 'clips', 'clip']);
-    // Kick permits short channel slugs (including the one-character /i route).
+    // Kick channel URLs use slugs with letters, digits, underscores and hyphens.
+    // A hyphenated channel path (for example /my-channel) must remain supported;
+    // otherwise the navigation guard can stop an otherwise healthy tab capture
+    // as soon as Kick finishes routing from Home to that channel.
     // Keep exact-host HTTPS validation above and reject known account/service routes.
-    const validKickChannel = /^[A-Za-z0-9_]{1,40}$/.test(first);
+    const validKickChannel = /^[A-Za-z0-9_-]{1,64}$/.test(first);
     return !blocked.has(segment) && (mediaDirectories.has(segment) || validKickChannel);
   }
 
