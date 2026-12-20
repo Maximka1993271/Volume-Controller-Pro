@@ -32,6 +32,7 @@ const buildScriptPath = fs.existsSync(path.join(projectRoot, 'developer', 'scrip
   : 'scripts/build-production.mjs';
 assert.ok(fs.existsSync(path.join(projectRoot, buildScriptPath)), 'production build script must exist in the active repository layout');
 assert.match(readProjectFile(buildScriptPath), /\.github/, 'production builds must exclude CI workflow files');
+assert.match(readProjectFile(buildScriptPath), /'Screenshot'/, 'production builds must exclude repository screenshots');
 assert.match(packageJson.version, /^\d+\.\d+\.\d+$/, 'package metadata must contain a valid release version');
 assert.match(readme, /Microsoft Edge/);
 assert.match(readme, /Microsoft Edge 159\.0\.4402\.55/);
