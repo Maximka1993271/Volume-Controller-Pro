@@ -2,11 +2,9 @@ name: Volume Controller Pro CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -24,27 +22,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version:
-          - 20.x
-          - 22.x
+        node-version: [20.x, 22.x]
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
 
-      - name: Install dependencies
-        shell: bash
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci --ignore-scripts --no-audit --no-fund
-          else
-            npm install --package-lock=false --ignore-scripts --no-audit --no-fund
-          fi
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Validate extension version
         run: |
@@ -53,20 +44,17 @@ jobs:
       - name: Run regression tests
         run: npm run test:all
 
-      - name: Build and validate production ZIP
+      - name: Build and verify production ZIP
         shell: bash
         run: |
-          OUTPUT="$RUNNER_TEMP/Volume_Controller_Pro_5.2.105_node-${{ matrix.node-version }}_production.zip"
-          node scripts/build-production.mjs --output "$OUTPUT"
-          sha256sum "$OUTPUT" > "$OUTPUT.sha256"
-          cat "$OUTPUT.sha256"
+          mkdir -p artifacts
+          npm run build:production:zip -- --output "artifacts/Volume_Controller_Pro_${{ matrix.node-version }}_production.zip"
+          unzip -t "artifacts/Volume_Controller_Pro_${{ matrix.node-version }}_production.zip"
 
-      - name: Upload production artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload production package
+        uses: actions/upload-artifact@v7
         with:
-          name: Volume-Controller-Pro-5.2.105-Node-${{ matrix.node-version }}
-          path: |
-            ${{ runner.temp }}/Volume_Controller_Pro_5.2.105_node-${{ matrix.node-version }}_production.zip
-            ${{ runner.temp }}/Volume_Controller_Pro_5.2.105_node-${{ matrix.node-version }}_production.zip.sha256
+          name: volume-controller-pro-production-node-${{ matrix.node-version }}
+          path: artifacts/Volume_Controller_Pro_${{ matrix.node-version }}_production.zip
           if-no-files-found: error
           retention-days: 14
