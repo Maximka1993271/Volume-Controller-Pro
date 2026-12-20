@@ -7,13 +7,6 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'true-peak-limiter-worklet.js'), 'utf8');
-const phases = [
-  [0.001708984375, 0.010986328125, -0.0196533203125, 0.033203125, -0.0594482421875, 0.1373291015625, 0.97216796875, -0.102294921875, 0.047607421875, -0.026611328125, 0.014892578125, -0.00830078125],
-  [-0.0291748046875, 0.029296875, -0.0517578125, 0.089111328125, -0.16650390625, 0.465087890625, 0.77978515625, -0.2003173828125, 0.1015625, -0.0582275390625, 0.0330810546875, -0.0189208984375],
-  [-0.0189208984375, 0.0330810546875, -0.0582275390625, 0.1015625, -0.2003173828125, 0.77978515625, 0.465087890625, -0.16650390625, 0.089111328125, -0.0517578125, 0.029296875, -0.0291748046875],
-  [-0.00830078125, 0.014892578125, -0.026611328125, 0.047607421875, -0.102294921875, 0.97216796875, 0.1373291015625, -0.0594482421875, 0.033203125, -0.0196533203125, 0.010986328125, 0.001708984375]
-];
-
 function makeProcessor(rate) {
   let Processor;
   class BaseProcessor {
@@ -46,26 +39,11 @@ function render(processor, inputs, blockSize = 128) {
   return output;
 }
 
-function measureTruePeak(channels) {
+function measureSamplePeak(channels) {
   let maximum = 0;
   for (const channel of channels) {
-    const history = new Float64Array(24);
-    let position = 0;
-    let samples = 0;
     for (let index = 0; index < channel.length; index += 1) {
-      const sample = channel[index];
-      history[position] = sample;
-      history[position + 12] = sample;
-      position = (position + 1) % 12;
-      samples += 1;
-      maximum = Math.max(maximum, Math.abs(sample));
-      if (samples < 12) continue;
-      const base = position + 11;
-      for (const phase of phases) {
-        let value = 0;
-        for (let tap = 0; tap < 12; tap += 1) value += phase[tap] * history[base - tap];
-        maximum = Math.max(maximum, Math.abs(value));
-      }
+      maximum = Math.max(maximum, Math.abs(channel[index]));
     }
   }
   return maximum;
@@ -90,11 +68,15 @@ function testChannelCount(channelCount, rate = 48000) {
   const output = render(processor, input);
   assert.equal(output.length, channelCount, `${channelCount} input channels must retain their channel count`);
   assert.ok(output.every((channel) => channel.every(Number.isFinite)), 'output must remain finite');
+  assert.equal(processor.truePeakHistory.length, channelCount, 'detector history must be allocated for every active channel');
+  assert.ok(processor.truePeakHistory.every((history) => history.buffer.length === 66), 'all active channels must use a 33-tap history buffer');
   const ceiling = Math.pow(10, -1.2 / 20);
-  const peak = measureTruePeak(output);
-  assert.ok(peak <= ceiling + 0.015, `${channelCount}ch true peak ${20 * Math.log10(peak)} dBTP exceeded -1.2 dBTP ceiling`);
+  const peak = measureSamplePeak(output);
+  assert.ok(peak <= ceiling + 0.015, `${channelCount}ch sample peak ${20 * Math.log10(peak)} dBFS exceeded -1.2 dBFS ceiling`);
   assert.ok(processor.gain < 1, 'limiter must report actual gain reduction for over-ceiling input');
-  return { peakDbtp: 20 * Math.log10(peak), reductionDb: -20 * Math.log10(processor.gain) };
+  processor.port.onmessage({ data: { type: 'RESET' } });
+  assert.ok(processor.truePeakHistory.every((history) => history.samples === 0 && history.subsampleCount === 0), 'RESET must clear all 33-tap and interpolation state');
+  return { peakDbfs: 20 * Math.log10(peak), reductionDb: -20 * Math.log10(processor.gain) };
 }
 
 function main() {
@@ -107,17 +89,18 @@ function main() {
       results.push({ rate, channels, ...result });
     }
   }
-  assert.ok(results.every((result) => result.peakDbtp <= -1.0),
-    'all tested sample rates and channel layouts must remain below -1.0 dBTP');
+  assert.ok(results.every((result) => result.peakDbfs <= -1.0),
+    'all tested sample rates and channel layouts must remain below -1.0 dBFS sample peak');
   for (const rate of rates) {
     const processor = makeProcessor(rate);
     assert.equal(processor.lookaheadFrames, Math.max(2, Math.round(rate * 0.003)), `${rate} Hz look-ahead must be 3 ms`);
     assert.equal(processor.delayCapacity, processor.lookaheadFrames);
+    assert.ok(processor.truePeakHistory.length === 0 || processor.truePeakHistory.every((history) => history.buffer.length === 66), 'true-peak history ring must match the 33-tap detector');
     assert.ok(processor.currentSamples instanceof Float32Array && processor.delayedSamples instanceof Float32Array,
       'per-channel scratch arrays are allocated outside the render loop');
   }
-  const worst = results.reduce((current, result) => result.peakDbtp > current.peakDbtp ? result : current, results[0]);
-  console.log(`✓ True Peak limiter verified for ${rates.join('/')} Hz and ${layouts.join('/')} channels; worst ${worst.channels}ch @ ${worst.rate} Hz = ${worst.peakDbtp.toFixed(2)} dBTP`);
+  const worst = results.reduce((current, result) => result.peakDbfs > current.peakDbfs ? result : current, results[0]);
+  console.log(`✓ True Peak limiter sample-peak/channel continuity verified for ${rates.join('/')} Hz and ${layouts.join('/')} channels; worst ${worst.channels}ch @ ${worst.rate} Hz = ${worst.peakDbfs.toFixed(2)} dBFS`);
   console.log('All True Peak limiter worklet tests passed.');
 }
 

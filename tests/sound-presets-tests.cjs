@@ -14,6 +14,8 @@ for (const item of api.BUILT_INS) {
   const normalized = api.normalizeSettings(item.settings);
   assert.ok(normalized, `${item.id} should have valid settings`);
   assert.equal(normalized.parametricEqBands.length, 20, `${item.id} should retain twenty parametric bands`);
+  assert.equal(normalized.spatialEffectsMode, 'auto', `${item.id} should not switch spatial effects into Manual mode`);
+  assert.equal(normalized.spatialEffectsModeCustomized, false, `${item.id} should preserve the AUTO spatial default`);
   assert.ok(normalized.volume >= 0 && normalized.volume <= 6, `${item.id} volume must be bounded`);
 }
 
