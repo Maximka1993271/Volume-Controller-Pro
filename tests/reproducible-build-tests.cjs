@@ -12,10 +12,13 @@ const manifest = JSON.parse(readProjectFile('manifest.json'));
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vcp-repro-build-'));
 const first = path.join(tempRoot, 'first.zip');
 const second = path.join(tempRoot, 'second.zip');
+const buildScriptPath = fs.existsSync(path.join(projectRoot, 'developer', 'scripts', 'build-production.mjs'))
+  ? path.join(projectRoot, 'developer', 'scripts', 'build-production.mjs')
+  : path.join(projectRoot, 'scripts', 'build-production.mjs');
 
 function build(output) {
   const result = spawnSync(process.execPath, [
-    path.join(projectRoot, 'developer/scripts/build-production.mjs'), '--output', output
+    buildScriptPath, '--output', output
   ], { cwd: projectRoot, encoding: 'utf8', timeout: 120000 });
   assert.equal(result.status, 0, `production build must succeed:\n${result.stdout}\n${result.stderr}`);
   assert.ok(fs.existsSync(output), 'production archive must be created');
