@@ -42,7 +42,7 @@ if (minifyRequested) {
   }
 }
 
-const EXCLUDED_DIRS = new Set(['developer', 'tests', 'scripts', '.github', '.git', 'node_modules', '__pycache__']);
+const EXCLUDED_DIRS = new Set(['developer', 'tests', 'scripts', '.github', '.git', 'node_modules', '__pycache__', 'Screenshot', 'screenshots']);
 const EXCLUDED_FILES = new Set([
   'Claude_Volume_Controller_Pro_Audit_Report.txt',
   'package.json',
