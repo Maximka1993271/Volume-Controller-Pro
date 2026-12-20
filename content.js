@@ -381,7 +381,19 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
   let trackWatcherTimer = null;
   let trackWatcherActive = false;
   let navigationDebounceTimer = null;
+  // YouTube visit history is a separate channel from audio metadata. It must keep
+  // recording SPA video changes even when MEDIA_TRACK_CHANGED is rejected/retried.
+  let youtubeHistoryPollTimer = null;
+  let youtubeHistoryRetryTimer = null;
+  let youtubeHistoryPublishInFlight = false;
+  let youtubeHistoryPublishQueued = false;
+  let lastAcknowledgedYouTubeVideoId = '';
+  const YOUTUBE_HISTORY_POLL_VISIBLE_MS = 1200;
+  const YOUTUBE_HISTORY_POLL_HIDDEN_MS = 2500;
   let lastTrackSnapshotKey = '';
+  let trackSnapshotPublishInFlight = false;
+  let trackSnapshotPublishQueued = false;
+  let trackSnapshotRetryTimer = null;
   const TRACK_WATCHER_VISIBLE_INTERVAL_MS = 1200;
   const TRACK_WATCHER_HIDDEN_INTERVAL_MS = 4000;
   let cachedGenreHintsIdentity = '';
@@ -581,7 +593,9 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
       let title = titleNode ? (titleNode.content || titleNode.innerText || titleNode.textContent || '') : '';
       if (!title || !title.trim()) title = String(document.title || '').replace(/\s*[-|•]\s*YouTube\s*$/i, '');
       title = title.replace(/\s*[-|•]\s*YouTube\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 450);
-      if (!title) return null;
+      // A YouTube SPA can update its URL before the title node is ready.
+      // Keep the stable video ID so watch history can still record the transition.
+      if (!title) title = 'YouTube video';
       const trackId = `youtube:${videoId.slice(0, 160)}`;
       return { trackId, title, platform: 'youtube', artworkUrl: getPageArtworkUrl('youtube', videoId), genreHints: getCachedPageGenreHints(`${trackId}\n${title}`) };
     }
@@ -697,6 +711,14 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
   // EN: Notify the background only when the active track title/ID changes, avoiding continuous redundant messages.
   // RU: Сообщает фоновому процессу только при смене названия/ID трека, не создавая постоянный поток одинаковых сообщений.
   // UK: Повідомляє фоновий процес лише під час зміни назви/ID треку, не створюючи постійний потік однакових повідомлень.
+  function scheduleTrackSnapshotRetry(delayMs = 650) {
+    if (!trackWatcherActive || trackSnapshotRetryTimer) return;
+    trackSnapshotRetryTimer = setTimeout(() => {
+      trackSnapshotRetryTimer = null;
+      publishTrackSnapshot(true);
+    }, Math.max(250, Math.min(3000, Number(delayMs) || 650)));
+  }
+
   function publishTrackSnapshot(force = false) {
     if (!vcpCheckExtensionContext()) {
       stopTrackWatcher();
@@ -708,7 +730,14 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
     const artworkUrl = normalizeArtworkUrl(snapshot.artworkUrl || '');
     const key = `${snapshot.trackId}\n${snapshot.title}\n${artworkUrl}\n${genreHints.join('|')}`;
     if (!force && key === lastTrackSnapshotKey) return;
-    lastTrackSnapshotKey = key;
+    if (trackSnapshotPublishInFlight) {
+      trackSnapshotPublishQueued = true;
+      return;
+    }
+
+    trackSnapshotPublishInFlight = true;
+    let snapshotAccepted = false;
+    let retryScheduledForSnapshot = false;
     const pending = vcpSafeSendMessage({
       type: 'MEDIA_TRACK_CHANGED',
       trackId: snapshot.trackId,
@@ -717,14 +746,53 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
       artworkUrl,
       genreHints
     }, stopTrackWatcher);
-    // Non-context errors (for example, a sleeping service worker) are transient and may be ignored.
-    if (pending && typeof pending.catch === 'function') {
-      pending.catch((error) => {
-        if (!vcpIsContextInvalidated(error)) {
-          console.debug('Track metadata send failed:', error?.message || error);
-        }
-      });
+
+    if (!pending || typeof pending.then !== 'function') {
+      trackSnapshotPublishInFlight = false;
+      scheduleTrackSnapshotRetry(900);
+      return;
     }
+
+    Promise.resolve(pending).then((response) => {
+      // Only mark a snapshot as delivered after the background confirms that it
+      // accepted and persisted the current track. A stale-tab race must be retried.
+      if (response && response.success === true && response.trackId === snapshot.trackId) {
+        snapshotAccepted = true;
+        lastTrackSnapshotKey = key;
+        return;
+      }
+      if (!response || response.retry === true) {
+        retryScheduledForSnapshot = true;
+        scheduleTrackSnapshotRetry(response && response.retryAfterMs);
+      }
+    }).catch((error) => {
+      if (!vcpIsContextInvalidated(error)) {
+        console.debug('Track metadata send failed; will retry:', error?.message || error);
+        retryScheduledForSnapshot = true;
+        scheduleTrackSnapshotRetry(900);
+      }
+    }).finally(() => {
+      trackSnapshotPublishInFlight = false;
+      if (!trackWatcherActive) {
+        trackSnapshotPublishQueued = false;
+        return;
+      }
+      if (trackSnapshotPublishQueued) {
+        trackSnapshotPublishQueued = false;
+        if (retryScheduledForSnapshot) scheduleTrackSnapshotRetry(500);
+        else if (snapshotAccepted) publishTrackSnapshot(true);
+        return;
+      }
+      // If navigation happened while the previous message was being processed,
+      // immediately publish the latest URL instead of waiting for the next poll.
+      const latest = (!snapshotAccepted || retryScheduledForSnapshot) ? null : getTrackSnapshot();
+      if (latest) {
+        const latestHints = Array.isArray(latest.genreHints) ? latest.genreHints.slice(0, 24) : [];
+        const latestArtwork = normalizeArtworkUrl(latest.artworkUrl || '');
+        const latestKey = `${latest.trackId}\n${latest.title}\n${latestArtwork}\n${latestHints.join('|')}`;
+        if (latestKey !== lastTrackSnapshotKey) publishTrackSnapshot(true);
+      }
+    });
   }
 
   // EN: Starts watching media metadata so the active track title and ID stay current.
@@ -739,10 +807,10 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
 
   function startTrackWatcher() {
     if (trackWatcherActive) {
-      if (!trackWatcherTimer) {
-        publishTrackSnapshot(true);
-        scheduleTrackWatcherTimer();
-      }
+      // Explicit START requests happen after capture is confirmed. Force a new
+      // snapshot even if the first pre-capture publish was rejected by background.
+      publishTrackSnapshot(true);
+      if (!trackWatcherTimer) scheduleTrackWatcherTimer();
       return;
     }
     trackWatcherActive = true;
@@ -763,7 +831,10 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
   function stopTrackWatcher() {
     trackWatcherActive = false;
     if (trackWatcherTimer) clearInterval(trackWatcherTimer);
+    if (trackSnapshotRetryTimer) clearTimeout(trackSnapshotRetryTimer);
     trackWatcherTimer = null;
+    trackSnapshotRetryTimer = null;
+    trackSnapshotPublishQueued = false;
   }
 
   document.addEventListener('visibilitychange', handleTrackWatcherVisibilityChange);
@@ -802,24 +873,127 @@ if (vcpExtensionContextActive && !window.volumeControllerTrackWatcherInjected) {
     if (vcpIsContextInvalidated(error)) vcpMarkContextInvalidated();
   }
 
+  function getYouTubeHistoryVisitSnapshot() {
+    let pageUrl;
+    try { pageUrl = new URL(String(location.href || '')); } catch (_) { return null; }
+    if (pageUrl.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(pageUrl.hostname.toLowerCase())) return null;
+    let videoId = '';
+    let canonicalUrl = '';
+    if (pageUrl.pathname === '/watch') {
+      videoId = pageUrl.searchParams.get('v') || '';
+      if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+      canonicalUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    } else {
+      const match = pageUrl.pathname.match(/^\/(shorts|live)\/([A-Za-z0-9_-]{6,20})\/?$/i);
+      if (!match) return null;
+      videoId = match[2];
+      canonicalUrl = match[1].toLowerCase() === 'shorts'
+        ? `https://www.youtube.com/shorts/${encodeURIComponent(videoId)}`
+        : `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+    }
+    const title = String(document.title || '').replace(/\s*[-|•]\s*YouTube\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    return { videoId, url: canonicalUrl, title };
+  }
+
+  function scheduleYouTubeHistoryRetry(delayMs = 700) {
+    if (youtubeHistoryRetryTimer || !vcpExtensionContextActive) return;
+    youtubeHistoryRetryTimer = setTimeout(() => {
+      youtubeHistoryRetryTimer = null;
+      publishYouTubeHistoryVisit();
+    }, Math.max(300, Math.min(2500, Number(delayMs) || 700)));
+  }
+
+  function publishYouTubeHistoryVisit() {
+    if (!vcpCheckExtensionContext()) return;
+    const snapshot = getYouTubeHistoryVisitSnapshot();
+    if (!snapshot) return;
+    if (snapshot.videoId === lastAcknowledgedYouTubeVideoId) return;
+    if (youtubeHistoryPublishInFlight) {
+      youtubeHistoryPublishQueued = true;
+      return;
+    }
+    youtubeHistoryPublishInFlight = true;
+    const pending = vcpSafeSendMessage({
+      type: 'YT_VIDEO_SEEN',
+      url: snapshot.url,
+      title: snapshot.title
+    }, () => {
+      youtubeHistoryPublishInFlight = false;
+      youtubeHistoryPublishQueued = false;
+    });
+    if (!pending || typeof pending.then !== 'function') {
+      youtubeHistoryPublishInFlight = false;
+      scheduleYouTubeHistoryRetry(900);
+      return;
+    }
+    Promise.resolve(pending).then((response) => {
+      if (response && response.success === true && response.videoId === snapshot.videoId) {
+        lastAcknowledgedYouTubeVideoId = snapshot.videoId;
+      } else {
+        scheduleYouTubeHistoryRetry(700);
+      }
+    }).catch(() => {
+      scheduleYouTubeHistoryRetry(900);
+    }).finally(() => {
+      youtubeHistoryPublishInFlight = false;
+      if (youtubeHistoryPublishQueued) {
+        youtubeHistoryPublishQueued = false;
+        // Re-read location after the in-flight message; never send a stale URL snapshot.
+        publishYouTubeHistoryVisit();
+      } else {
+        const latest = getYouTubeHistoryVisitSnapshot();
+        if (latest && latest.videoId !== lastAcknowledgedYouTubeVideoId) scheduleYouTubeHistoryRetry(250);
+      }
+    });
+  }
+
+  const scheduleYouTubeHistoryPoll = () => {
+    if (youtubeHistoryPollTimer) clearInterval(youtubeHistoryPollTimer);
+    youtubeHistoryPollTimer = null;
+    // Do not run a timer on Spotify/other supported sites; this watcher is YouTube-only.
+    if (!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(String(location.hostname || '').toLowerCase())) return;
+    youtubeHistoryPollTimer = setInterval(publishYouTubeHistoryVisit,
+      document.hidden ? YOUTUBE_HISTORY_POLL_HIDDEN_MS : YOUTUBE_HISTORY_POLL_VISIBLE_MS);
+  };
+
   const handleYouTubeNavigation = () => {
     if (navigationDebounceTimer) clearTimeout(navigationDebounceTimer);
     navigationDebounceTimer = setTimeout(() => {
       navigationDebounceTimer = null;
+      publishYouTubeHistoryVisit();
       publishTrackSnapshot(true);
-    }, 250);
+    }, 180);
   };
-  const handleHistoryNavigation = () => publishTrackSnapshot(true);
+  const handleHistoryNavigation = () => {
+    publishYouTubeHistoryVisit();
+    publishTrackSnapshot(true);
+  };
+  const handleYouTubeHistoryVisibilityChange = () => {
+    if (!document.hidden) publishYouTubeHistoryVisit();
+    scheduleYouTubeHistoryPoll();
+  };
+
   document.addEventListener('yt-navigate-finish', handleYouTubeNavigation, true);
   document.addEventListener('yt-page-data-updated', handleYouTubeNavigation, true);
   window.addEventListener('popstate', handleHistoryNavigation, { passive: true });
+  document.addEventListener('visibilitychange', handleYouTubeHistoryVisibilityChange);
   vcpRegisterContextCleanup(() => {
     document.removeEventListener('yt-navigate-finish', handleYouTubeNavigation, true);
     document.removeEventListener('yt-page-data-updated', handleYouTubeNavigation, true);
     window.removeEventListener('popstate', handleHistoryNavigation, { passive: true });
+    document.removeEventListener('visibilitychange', handleYouTubeHistoryVisibilityChange);
     if (navigationDebounceTimer) clearTimeout(navigationDebounceTimer);
+    if (youtubeHistoryPollTimer) clearInterval(youtubeHistoryPollTimer);
+    if (youtubeHistoryRetryTimer) clearTimeout(youtubeHistoryRetryTimer);
     navigationDebounceTimer = null;
+    youtubeHistoryPollTimer = null;
+    youtubeHistoryRetryTimer = null;
+    youtubeHistoryPublishQueued = false;
   });
+  // Seed the currently open video immediately. Later SPA transitions are caught by
+  // YouTube events and a low-frequency location poll as a compatibility fallback.
+  publishYouTubeHistoryVisit();
+  scheduleYouTubeHistoryPoll();
   startTrackWatcher();
 }
 

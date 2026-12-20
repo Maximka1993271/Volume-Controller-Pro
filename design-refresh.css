@@ -2088,3 +2088,900 @@ body[data-theme="light"] .media-now-playing-artwork { background: #e7edf7; borde
   .media-now-playing-card .auto-genre-status-card { grid-template-columns: 20px minmax(0, 1fr); }
   .media-now-playing-card .auto-genre-status-badge { grid-column: 2; justify-self: start; margin-top: 1px; }
 }
+
+/* ============================================================================
+   5.2.105 — global light-theme contrast correction.
+   Version is intentionally unchanged. This layer only fixes inherited text,
+   surface, border and control colors; it does not alter layout or audio logic.
+   ============================================================================ */
+body {
+  /* Shared aliases used by older and newer control groups across the popup. */
+  --text-primary: var(--vcp-ui-text);
+  --text-secondary: #c3cde0;
+  --surface-primary: var(--vcp-ui-surface-raised);
+  --surface-secondary: var(--vcp-ui-surface-soft);
+  --surface-input: var(--vcp-ui-surface-raised);
+  --surface-muted: var(--vcp-ui-surface-soft);
+  --border-color: var(--vcp-ui-border);
+  --border: var(--vcp-ui-border);
+  --card-bg: var(--vcp-ui-surface-raised);
+  --control-bg: var(--vcp-ui-surface-soft);
+  --panel: var(--vcp-ui-surface);
+  --panel-border: var(--vcp-ui-border);
+  --muted-text: var(--vcp-ui-muted);
+  --accent: var(--vcp-ui-accent);
+  --accent-color: var(--vcp-ui-accent);
+  --success: #34d399;
+}
+
+body[data-theme="light"] {
+  /* Dark foregrounds on light surfaces, including components that use legacy tokens. */
+  --text-primary: #17253d;
+  --text-secondary: #40516b;
+  --surface-primary: #ffffff;
+  --surface-secondary: #f3f6fb;
+  --surface-input: #ffffff;
+  --surface-muted: #edf2f8;
+  --border-color: #bdc9d9;
+  --border: #bdc9d9;
+  --card-bg: #ffffff;
+  --control-bg: #f0f4fa;
+  --panel: #ffffff;
+  --panel-border: #c5d0df;
+  --muted-text: #52627a;
+  --accent: #315fc4;
+  --accent-color: #2458a6;
+  --success: #17643a;
+  color: #17253d;
+}
+
+/* Parametric EQ: headings, descriptions, controls and band values stay readable. */
+body[data-theme="light"] .parametric-eq-panel {
+  color: #17253d;
+  border-color: #bdc9d9;
+  background: linear-gradient(155deg, #ffffff 0%, #f6f8fc 100%);
+  box-shadow: 0 3px 10px rgba(35, 52, 82, .055), inset 0 1px 0 #ffffff;
+  --text-primary: #17253d;
+  --text-secondary: #40516b;
+  --surface-primary: #ffffff;
+  --surface-secondary: #f3f6fb;
+  --surface-input: #ffffff;
+  --border-color: #bdc9d9;
+  --accent-color: #2458a6;
+}
+body[data-theme="light"] .parametric-eq-heading h4 {
+  color: #17253d;
+}
+body[data-theme="light"] .parametric-eq-heading p,
+body[data-theme="light"] .parametric-eq-hint,
+body[data-theme="light"] .parametric-eq-toolbar > label,
+body[data-theme="light"] .parametric-eq-auto-status {
+  color: #40516b;
+}
+body[data-theme="light"] .parametric-eq-auto-status.is-active {
+  color: #2458a6;
+}
+body[data-theme="light"] .parametric-eq-disclosure {
+  color: #334967;
+  border-color: #bdc9d9;
+  background: #ffffff;
+}
+body[data-theme="light"] .parametric-eq-disclosure:hover,
+body[data-theme="light"] .parametric-eq-disclosure.is-expanded {
+  color: #173f79;
+  border-color: #7898c7;
+  background: #eaf1fc;
+}
+body[data-theme="light"] .parametric-eq-row {
+  color: #17253d;
+  border-color: #c5d0df;
+  background: #ffffff;
+}
+body[data-theme="light"] .parametric-eq-row-title strong {
+  color: #17253d;
+}
+body[data-theme="light"] .parametric-eq-row-title small,
+body[data-theme="light"] .parametric-eq-field {
+  color: #40516b;
+}
+body[data-theme="light"] .parametric-eq-field input[type="number"] {
+  color: #17253d;
+  border-color: #bdc9d9;
+  background: #ffffff;
+  color-scheme: light;
+}
+body[data-theme="light"] .parametric-eq-field input[type="number"]:focus-visible {
+  border-color: #527bb9;
+  outline: 2px solid rgba(36, 88, 166, .28);
+  outline-offset: 1px;
+}
+body[data-theme="light"] .parametric-eq-gain-control output,
+body[data-theme="light"] #parametricEqPreampValue {
+  color: #17253d;
+  font-weight: 750;
+}
+body[data-theme="light"] .parametric-eq-gain-control input[type="range"],
+body[data-theme="light"] #parametricEqPreampSlider {
+  accent-color: #315fc4;
+}
+body[data-theme="light"] .parametric-eq-preamp-row {
+  color: #263750;
+  border-color: #d1dbe8;
+  background: #f7f9fd;
+}
+body[data-theme="light"] .parametric-eq-preamp-row label {
+  color: #263750;
+}
+body[data-theme="light"] .parametric-eq-preamp-row small {
+  color: #52627a;
+}
+body[data-theme="light"] .parametric-eq-row.is-disabled {
+  opacity: .68;
+}
+
+/* AUTO mode is a read-only curve preview. Keep every band fully legible on light surfaces. */
+body[data-theme="light"] .parametric-eq-row.is-auto {
+  opacity: 1;
+  border-color: #b9c9df;
+  background: #f5f8fe;
+}
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-row-title strong {
+  color: #17253d;
+}
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-row-title small,
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-field,
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-field > span {
+  color: #344863;
+  opacity: 1;
+}
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-field input[type="number"]:disabled {
+  color: #17253d;
+  -webkit-text-fill-color: #17253d;
+  border-color: #b9c9df;
+  background: #ffffff;
+  opacity: 1;
+  cursor: default;
+}
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-gain-control input[type="range"]:disabled {
+  accent-color: #2458a6;
+  opacity: 1;
+  filter: none;
+  cursor: default;
+}
+body[data-theme="light"] .parametric-eq-row.is-auto .parametric-eq-gain-control output {
+  color: #17253d;
+  font-weight: 750;
+  opacity: 1;
+}
+
+/* Settings pages: reinforce common labels, helper text, fields and separators. */
+body[data-theme="light"] .settings-category-panel {
+  color: #17253d;
+}
+body[data-theme="light"] .settings-category-panel > .settings-row {
+  color: #263750;
+  border-color: #d2dbe8;
+}
+body[data-theme="light"] .settings-category-panel .settings-label,
+body[data-theme="light"] .settings-category-panel .settings-option-copy strong {
+  color: #263750;
+}
+body[data-theme="light"] .settings-category-panel .settings-help,
+body[data-theme="light"] .settings-category-panel .settings-subsection-heading p,
+body[data-theme="light"] .settings-category-panel .settings-option-copy small {
+  color: #52627a;
+}
+body[data-theme="light"] .settings-category-panel .settings-subsection-heading h3 {
+  color: #1d2c45;
+}
+body[data-theme="light"] .settings-category-panel .settings-select,
+body[data-theme="light"] .settings-category-panel .language-select {
+  color: #1f2d46;
+  border-color: #bdc9d9;
+  background: #ffffff;
+  color-scheme: light;
+}
+body[data-theme="light"] .settings-category-panel .settings-select option,
+body[data-theme="light"] .settings-category-panel .language-select option {
+  color: #1f2d46;
+  background: #ffffff;
+}
+body[data-theme="light"] .settings-category-panel .settings-range-control output {
+  color: #2458a6;
+}
+body[data-theme="light"] .settings-category-panel .settings-range-control input[type="range"] {
+  accent-color: #315fc4;
+}
+body[data-theme="light"] .settings-category-panel .settings-file-btn {
+  color: #263750;
+  border-color: #bdc9d9;
+  background: #f0f4fa;
+}
+body[data-theme="light"] .settings-category-panel .settings-file-btn:hover:not(:disabled) {
+  color: #173f79;
+  border-color: #7898c7;
+  background: #e7effb;
+}
+
+/* A few legacy DSP groups used intentionally dark translucent backgrounds. */
+body[data-theme="light"] .professional-dsp-card {
+  color: #17253d;
+  border-color: #c5d0df;
+  background: linear-gradient(155deg, #ffffff, #f5f8fc);
+  box-shadow: 0 3px 10px rgba(35, 52, 82, .05);
+}
+body[data-theme="light"] .professional-dsp-card .settings-label,
+body[data-theme="light"] .professional-dsp-card .settings-subsection-heading h3 {
+  color: #263750;
+}
+body[data-theme="light"] .professional-dsp-card .settings-help,
+body[data-theme="light"] .professional-dsp-card .settings-subsection-heading p,
+body[data-theme="light"] .professional-dsp-card .professional-dsp-subrow .settings-label {
+  color: #52627a;
+}
+body[data-theme="light"] .manual-audio-settings {
+  color: #263750;
+  background: #f4f7fc;
+  border-left-color: #315fc4;
+}
+body[data-theme="light"] .manual-audio-settings .settings-label {
+  color: #263750;
+}
+body[data-theme="light"] .manual-audio-settings .settings-help {
+  color: #52627a;
+}
+
+/* Disabled controls remain distinguishable without fading their labels excessively. */
+body[data-theme="light"] .parametric-eq-row input:disabled,
+body[data-theme="light"] .settings-category-panel .settings-select:disabled,
+body[data-theme="light"] .settings-category-panel .settings-range-control input:disabled {
+  color: #52627a;
+  opacity: .72;
+}
+
+/* 5.2.105 — reliable switch hit area and native checkbox interaction.
+   Keep the real checkbox focusable and place its transparent hit area above the
+   decorative track. This avoids flaky label activation on compact/touch targets. */
+.toggle {
+  position: relative;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.toggle input[type="checkbox"] {
+  display: block !important;
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 2 !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  clip: auto !important;
+  clip-path: none !important;
+  overflow: hidden !important;
+  pointer-events: auto !important;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.toggle-slider,
+.toggle-slider::after {
+  pointer-events: none;
+}
+.toggle input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+.toggle input[type="checkbox"]:focus-visible + .toggle-slider {
+  outline: 2px solid var(--vcp-focus-ring, #527bb9);
+  outline-offset: 3px;
+}
+.toggle:has(input[type="checkbox"]:disabled) {
+  cursor: not-allowed;
+}
+
+/* 5.2.105 — Quick Settings switches: dark-theme contrast and precise hit targets.
+   Keep this scoped to the compact switches in the Quick Settings accordion so
+   the other switch families retain their established appearance and behavior. */
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 36px;
+  width: 36px;
+  min-width: 36px;
+  height: 28px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle .toggle-slider {
+  position: relative;
+  display: block;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 22px;
+  border: 1px solid #64748b;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #334155 0%, #202d42 100%);
+  box-shadow: inset 0 2px 4px rgba(0,0,0,.38), 0 1px 0 rgba(255,255,255,.05);
+  pointer-events: none;
+  transition: background .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle .toggle-slider::after {
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #f8fafc, #cbd5e1);
+  box-shadow: 0 1px 4px rgba(0,0,0,.42);
+  pointer-events: none;
+  transform: translate3d(0,0,0);
+  transition: transform .16s cubic-bezier(.2,.8,.2,1), background .16s ease, border-color .16s ease;
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:checked + .toggle-slider {
+  border-color: #67e8f9;
+  background: linear-gradient(105deg, #0891b2 0%, #2563eb 55%, #6366f1 100%);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,.2), 0 0 0 2px rgba(34,211,238,.13), 0 0 10px rgba(56,189,248,.2);
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:checked + .toggle-slider::after {
+  transform: translate3d(14px,0,0);
+  border-color: #fff;
+  background: linear-gradient(145deg, #fff, #e0f2fe);
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:focus-visible + .toggle-slider {
+  outline: 2px solid #67e8f9;
+  outline-offset: 3px;
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle:not(:has(input:disabled)):hover .toggle-slider {
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 2px rgba(129,140,248,.14), inset 0 1px 3px rgba(0,0,0,.25);
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle:has(input:disabled) {
+  opacity: .58;
+  cursor: not-allowed;
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle input[type="checkbox"] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  cursor: pointer;
+}
+body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle .toggle-slider,
+  body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle .toggle-slider::after {
+    transition-duration: 90ms !important;
+  }
+}
+
+/* 5.2.105 — smoother equalizer motion and a unified EQ / signal-meter visual system. */
+.media-eq-panel {
+  border-color: color-mix(in srgb, var(--vcp-media-accent-strong) 34%, var(--vcp-media-control-border));
+  background:
+    radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--vcp-media-accent) 10%, transparent), transparent 54%),
+    linear-gradient(155deg, color-mix(in srgb, var(--vcp-media-nested-bg) 94%, white 2%), var(--vcp-media-nested-bg));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 8px 22px rgba(0,0,0,.09);
+}
+.media-eq-heading { align-items: center; gap: 12px; margin-bottom: 11px; }
+.media-eq-heading h3 { font-size: 11.5px; letter-spacing: .015em; }
+.media-eq-heading p { font-size: 9px; line-height: 1.4; }
+.media-eq-auto-btn { min-height: 28px; padding-inline: 10px; border-radius: 9px; }
+.media-eq-auto-btn.is-active { box-shadow: 0 0 0 2px var(--vcp-media-accent-soft), 0 5px 14px var(--vcp-media-accent-glow); }
+.media-eq-preset-row {
+  padding: 8px 9px;
+  border: 1px solid color-mix(in srgb, var(--vcp-media-control-border) 78%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--vcp-media-band-bg) 78%, transparent);
+}
+.media-eq-preset-row label { color: var(--vcp-media-secondary-text); font-size: 9px; font-weight: 750; }
+.media-eq-bands { gap: 7px; margin-top: 9px; }
+.media-eq-band {
+  position: relative;
+  padding: 9px 3px 8px;
+  border-color: color-mix(in srgb, var(--vcp-media-control-border) 74%, transparent);
+  border-radius: 11px;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--vcp-media-band-bg) 92%, white 3%), var(--vcp-media-band-bg));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 2px 7px rgba(0,0,0,.055);
+  transition: transform .18s cubic-bezier(.2,.72,.25,1), background .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease;
+}
+.media-eq-band:hover:not(.is-disabled) {
+  transform: translateY(-2px);
+  border-color: var(--vcp-media-accent-border);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 7px 15px rgba(0,0,0,.11);
+}
+.media-eq-band:focus-within {
+  border-color: var(--vcp-media-accent-strong);
+  box-shadow: 0 0 0 2px var(--vcp-media-accent-soft), inset 0 1px 0 rgba(255,255,255,.07);
+}
+.media-eq-band > span { font-size: 9px; letter-spacing: .01em; }
+.media-eq-slider-wrap { gap: 6px; }
+.media-eq-meter {
+  flex-basis: 9px;
+  width: 9px;
+  border-radius: 7px;
+  background: repeating-linear-gradient(to top, color-mix(in srgb, var(--vcp-media-band-bg) 92%, white 5%) 0 5px, transparent 5px 7px);
+}
+.media-eq-meter > span {
+  height: 100% !important;
+  transform: scaleY(var(--eq-meter-level, 0));
+  transform-origin: center bottom;
+  transition: transform 125ms cubic-bezier(.22,.72,.22,1);
+  will-change: transform;
+}
+.media-eq-meter.is-active > span { filter: saturate(1.18) brightness(1.08); }
+.media-eq-band output {
+  min-width: 42px;
+  padding: 3px 5px;
+  border: 1px solid color-mix(in srgb, var(--vcp-media-accent-border) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vcp-media-accent-soft) 85%, transparent);
+  text-align: center;
+  font-size: 8.5px;
+  line-height: 1.15;
+}
+.media-eq-reset {
+  min-height: 26px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 700;
+  transition: transform .16s ease, color .16s ease, border-color .16s ease, background .16s ease;
+}
+.media-eq-reset:hover:not(:disabled) { transform: translateY(-1px); }
+.media-eq-reset:active:not(:disabled) { transform: translateY(0); }
+
+.parametric-eq-panel {
+  border-color: color-mix(in srgb, var(--accent-color, #8b83ff) 28%, var(--border-color, #64748b));
+  background:
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--accent-color, #8b83ff) 8%, transparent), transparent 52%),
+    linear-gradient(150deg, var(--surface-secondary, rgba(127,127,127,.06)), color-mix(in srgb, var(--surface-primary, #20283b) 86%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 5px 16px rgba(0,0,0,.055);
+}
+.parametric-eq-heading {
+  padding-bottom: 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color, #64748b) 66%, transparent);
+}
+.parametric-eq-heading h4 { font-size: 13px; letter-spacing: .01em; }
+.parametric-eq-heading p,
+.parametric-eq-hint { font-size: 10px; }
+.parametric-eq-disclosure {
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  font-size: 9.5px;
+  font-weight: 750;
+}
+.parametric-eq-chevron { transition: transform .24s cubic-bezier(.2,.72,.25,1); }
+.parametric-eq-toolbar {
+  padding: 9px;
+  border: 1px solid color-mix(in srgb, var(--border-color, #64748b) 66%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-primary, #20283b) 72%, transparent);
+}
+.parametric-eq-row {
+  position: relative;
+  overflow: hidden;
+  min-height: 56px;
+  padding: 8px 9px 8px 11px;
+  border-radius: 10px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--surface-primary, #20283b) 96%, transparent), color-mix(in srgb, var(--surface-secondary, #20283b) 75%, transparent));
+  transition: transform .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+.parametric-eq-row::before {
+  content: "";
+  position: absolute;
+  inset: 9px auto 9px 0;
+  width: 2px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent-color, #8b83ff);
+  opacity: .24;
+  transition: opacity .16s ease, box-shadow .16s ease;
+}
+.parametric-eq-row:hover:not(.is-disabled),
+.parametric-eq-row:focus-within {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent-color, #8b83ff) 52%, var(--border-color, #64748b));
+  box-shadow: 0 4px 12px rgba(0,0,0,.07);
+}
+.parametric-eq-row:hover::before,
+.parametric-eq-row:focus-within::before,
+.parametric-eq-row.is-auto::before { opacity: .9; box-shadow: 0 0 8px color-mix(in srgb, var(--accent-color, #8b83ff) 62%, transparent); }
+.parametric-eq-row-title strong { font-size: 10.5px; }
+.parametric-eq-row-title small { font-size: 9px; font-variant-numeric: tabular-nums; }
+.parametric-eq-field { gap: 4px; font-size: 8.5px; font-weight: 650; }
+.parametric-eq-field input[type="number"] {
+  height: 28px;
+  padding-inline: 7px;
+  border-radius: 7px;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+.parametric-eq-field input[type="number"]:focus-visible {
+  outline: none;
+  border-color: var(--accent-color, #8b83ff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, #8b83ff) 18%, transparent);
+}
+.parametric-eq-gain-control output {
+  min-width: 40px;
+  padding: 3px 4px;
+  border: 1px solid color-mix(in srgb, var(--accent-color, #8b83ff) 24%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent-color, #8b83ff) 8%, transparent);
+  font-weight: 750;
+}
+.parametric-eq-row.is-auto { border-color: color-mix(in srgb, var(--accent-color, #8b83ff) 35%, var(--border-color, #64748b)); }
+.parametric-eq-body.is-opening .parametric-eq-row {
+  animation: vcp-peq-row-reveal 220ms cubic-bezier(.2,.72,.25,1) both;
+  animation-delay: calc(var(--peq-row-index, 0) * 8ms);
+}
+@keyframes vcp-peq-row-reveal {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.parametric-eq-auto-status {
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-color, #8b83ff) 20%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-color, #8b83ff) 7%, transparent);
+}
+
+.eq-measurements-panel {
+  padding: 12px;
+  border-radius: 13px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--v26-surface-soft, #172033) 88%, white 2%), var(--v26-surface-soft, #172033));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 5px 16px rgba(0,0,0,.05);
+}
+.eq-measurements-heading { position: relative; padding-left: 10px; margin-bottom: 10px; }
+.eq-measurements-heading::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 3px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #38bdf8, #818cf8);
+  box-shadow: 0 0 9px rgba(99,102,241,.22);
+}
+.eq-measurements-heading h4 { font-size: 12px; letter-spacing: .01em; }
+.eq-measurements-heading p { font-size: 9px; }
+.eq-measurements-panel .visualizer-level-meters { gap: 8px; margin: 10px 0; }
+.eq-measurements-panel .visualizer-level-meter {
+  min-height: 48px;
+  padding: 8px 8px 7px;
+  border: 1px solid color-mix(in srgb, var(--v26-border, #64748b) 76%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--v26-surface, #111827) 54%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+  transition: transform .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease;
+}
+.eq-measurements-panel .visualizer-level-meter.is-active {
+  border-color: color-mix(in srgb, #38bdf8 35%, var(--v26-border, #64748b));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 0 10px rgba(56,189,248,.055);
+}
+.eq-measurements-panel .visualizer-level-meta { gap: 5px; margin-bottom: 6px; font-size: 8.5px; }
+.eq-measurements-panel .visualizer-level-meta > span { overflow: hidden; text-overflow: ellipsis; letter-spacing: .015em; }
+.eq-measurements-panel .visualizer-level-meta output {
+  flex: 0 0 auto;
+  padding: 2px 4px;
+  border: 1px solid color-mix(in srgb, #818cf8 22%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, #818cf8 9%, transparent);
+  font-size: 8.5px;
+  line-height: 1.2;
+}
+.eq-measurements-panel .visualizer-level-track {
+  height: 6px;
+  border-color: color-mix(in srgb, var(--v26-border, #64748b) 76%, transparent);
+  background: color-mix(in srgb, var(--v26-surface, #111827) 82%, transparent);
+}
+.eq-measurements-panel .visualizer-level-track span {
+  width: 100% !important;
+  transform: scaleX(var(--meter-level, 0));
+  transform-origin: left center;
+  transition: transform 155ms cubic-bezier(.22,.72,.22,1), filter 155ms ease;
+  will-change: transform;
+}
+.eq-measurements-panel .visualizer-level-meter.is-active .visualizer-level-track span {
+  filter: saturate(1.12) brightness(1.05);
+}
+
+body[data-theme="light"] .media-eq-panel {
+  border-color: #cbd7e8;
+  background: radial-gradient(ellipse at 12% 0%, rgba(67,112,207,.065), transparent 56%), linear-gradient(155deg, #ffffff, #f6f8fc);
+  box-shadow: inset 0 1px 0 #fff, 0 5px 16px rgba(35,52,82,.055);
+}
+body[data-theme="light"] .media-eq-preset-row { border-color: #d9e1ed; background: #f7f9fd; }
+body[data-theme="light"] .media-eq-preset-row label { color: #52627a; }
+body[data-theme="light"] .media-eq-band {
+  border-color: #d7e0ed;
+  background: linear-gradient(165deg, #ffffff, #f2f6fc);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 7px rgba(35,52,82,.045);
+}
+body[data-theme="light"] .media-eq-band > span { color: #34445e; }
+body[data-theme="light"] .media-eq-band output { color: #2458a6; border-color: #cad8ef; background: #edf3ff; text-shadow: none; }
+body[data-theme="light"] .media-eq-band:hover:not(.is-disabled) { box-shadow: 0 6px 14px rgba(35,52,82,.09); }
+body[data-theme="light"] .parametric-eq-panel {
+  border-color: #cbd7e8;
+  background: radial-gradient(ellipse at 100% 0%, rgba(69,104,190,.055), transparent 54%), linear-gradient(150deg, #ffffff, #f6f8fc);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 13px rgba(35,52,82,.045);
+}
+body[data-theme="light"] .parametric-eq-heading { border-bottom-color: #e1e7f0; }
+body[data-theme="light"] .parametric-eq-toolbar { border-color: #d9e1ed; background: #f5f8fc; }
+body[data-theme="light"] .parametric-eq-row {
+  border-color: #dce4ef;
+  background: linear-gradient(100deg, #ffffff, #f7f9fd);
+  box-shadow: inset 0 1px 0 #fff;
+}
+body[data-theme="light"] .parametric-eq-row.is-auto { border-color: #b8c9e6; background: linear-gradient(100deg, #ffffff, #f0f5ff); }
+body[data-theme="light"] .parametric-eq-row-title strong { color: #233149; }
+body[data-theme="light"] .parametric-eq-row-title small,
+body[data-theme="light"] .parametric-eq-field { color: #52627a; }
+body[data-theme="light"] .parametric-eq-field input[type="number"] { border-color: #cbd6e5; color: #17253d; background: #fff; }
+body[data-theme="light"] .parametric-eq-gain-control output { color: #234f99; border-color: #d0dcf0; background: #edf3ff; }
+body[data-theme="light"] .parametric-eq-auto-status { color: #40516b; border-color: #d5e0f1; background: #f1f5fc; }
+body[data-theme="light"] .parametric-eq-auto-status.is-active { color: #2458a6; }
+body[data-theme="light"] .eq-measurements-panel {
+  border-color: #d2dcea;
+  background: linear-gradient(145deg, #ffffff, #f4f7fc);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 13px rgba(35,52,82,.045);
+}
+body[data-theme="light"] .eq-measurements-panel .visualizer-level-meter {
+  border-color: #dbe3ee;
+  background: linear-gradient(155deg, #ffffff, #f6f8fc);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 3px rgba(35,52,82,.035);
+}
+body[data-theme="light"] .eq-measurements-panel .visualizer-level-meta { color: #52627a; }
+body[data-theme="light"] .eq-measurements-panel .visualizer-level-meta output { color: #263750; border-color: #d9e2f0; background: #f0f4fa; }
+body[data-theme="light"] .eq-measurements-panel .visualizer-level-track { border-color: #d4deeb; background: #e9eef6; }
+
+@media (max-width: 460px) {
+  .media-eq-band { padding-inline: 2px; }
+  .media-eq-band output { min-width: 38px; padding-inline: 3px; font-size: 8px; }
+  .eq-measurements-panel .visualizer-level-meters { gap: 6px; }
+  .eq-measurements-panel .visualizer-level-meter { padding: 7px 6px; }
+  .eq-measurements-panel .visualizer-level-meta output { font-size: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .media-eq-band,
+  .media-eq-meter > span,
+  .media-eq-reset,
+  .parametric-eq-chevron,
+  .parametric-eq-row,
+  .parametric-eq-field input[type="number"],
+  .eq-measurements-panel .visualizer-level-meter,
+  .eq-measurements-panel .visualizer-level-track span {
+    animation: none !important;
+    transition: none !important;
+    will-change: auto;
+  }
+  .media-eq-meter > span { transform: scaleY(var(--eq-meter-level, 0)) !important; }
+  .eq-measurements-panel .visualizer-level-track span { transform: scaleX(var(--meter-level, 0)) !important; }
+}
+
+/* Complete the PEQ preamp row as a responsive control card instead of inline text. */
+.parametric-eq-preamp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px 12px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--border-color, #64748b) 68%, transparent);
+  border-radius: 10px;
+  color: var(--text-primary, #edf1ff);
+  background: color-mix(in srgb, var(--surface-primary, #20283b) 74%, transparent);
+}
+.parametric-eq-preamp-row label {
+  min-width: 0;
+  color: var(--text-secondary, #aab4d0);
+  font-size: 10px;
+  font-weight: 750;
+}
+.parametric-eq-preamp-row output {
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent-color, #8b83ff) 28%, transparent);
+  border-radius: 7px;
+  color: var(--text-primary, #edf1ff);
+  background: color-mix(in srgb, var(--accent-color, #8b83ff) 9%, transparent);
+  font-size: 9.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.parametric-eq-preamp-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent-color, #8b83ff);
+}
+.parametric-eq-preamp-row small {
+  grid-column: 1 / -1;
+  color: var(--text-secondary, #aab4d0);
+  font-size: 9px;
+  line-height: 1.4;
+}
+.parametric-eq-hint {
+  margin-top: 9px;
+  padding: 8px 9px;
+  border-left: 2px solid color-mix(in srgb, var(--accent-color, #8b83ff) 56%, transparent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--accent-color, #8b83ff) 5%, transparent);
+}
+.parametric-eq-bands {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent-color, #8b83ff) 42%, transparent) transparent;
+}
+body[data-theme="light"] .parametric-eq-preamp-row {
+  color: #263750;
+  border-color: #d6dfeb;
+  background: #f6f8fc;
+}
+body[data-theme="light"] .parametric-eq-preamp-row label,
+body[data-theme="light"] .parametric-eq-preamp-row small { color: #52627a; }
+body[data-theme="light"] .parametric-eq-preamp-row output { color: #234f99; border-color: #d0dcf0; background: #edf3ff; }
+body[data-theme="light"] .parametric-eq-hint { color: #40516b; border-left-color: #8ca8d3; background: #f1f5fb; }
+
+
+/* 5.2.105 — clear, consistent ON/OFF feedback for every switch family.
+   The normal motion is long enough to be visible; reduced-motion shortens travel
+   without removing state feedback. The EQ meters retain a brief live response too. */
+.toggle-slider {
+  transition: background .21s ease, border-color .21s ease, box-shadow .21s ease !important;
+}
+.toggle-slider::after {
+  transition: transform .24s cubic-bezier(.22,.68,.18,1), background .19s ease,
+    border-color .19s ease, box-shadow .19s ease !important;
+}
+.quick-setting-toggle .toggle-slider,
+.media-eq-power-toggle .toggle-slider {
+  transition: background .21s ease, border-color .21s ease, box-shadow .21s ease !important;
+}
+.quick-setting-toggle .toggle-slider::after,
+.media-eq-power-toggle .toggle-slider::after {
+  transition: transform .24s cubic-bezier(.22,.68,.18,1), background .19s ease,
+    border-color .19s ease, box-shadow .19s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toggle-slider,
+  .toggle-slider::after,
+  body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle .toggle-slider,
+  body:not([data-theme="light"]) #quickSettingsPanel .quick-setting-toggle .toggle-slider::after {
+    transition-duration: 130ms !important;
+  }
+  .media-eq-meter > span,
+  .eq-measurements-panel .visualizer-level-track span {
+    transition-duration: 120ms !important;
+  }
+}
+
+/* 5.2.105 — reliable Quick Settings activation in both themes.
+   Use the label's native checkbox activation instead of a full-size transparent
+   overlay; the entire tile is also a deliberate click target in popup.js. */
+#quickSettingsPanel .quick-setting-card {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#quickSettingsPanel .quick-setting-toggle {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 42px;
+  width: 42px;
+  min-width: 42px;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#quickSettingsPanel .quick-setting-toggle input[type="checkbox"] {
+  display: block !important;
+  position: absolute !important;
+  inset: auto !important;
+  top: 50% !important;
+  left: 50% !important;
+  z-index: auto !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  white-space: nowrap !important;
+}
+#quickSettingsPanel .quick-setting-toggle .toggle-slider {
+  display: block;
+  position: relative;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 22px;
+  border: 1px solid #64748b;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #334155 0%, #202d42 100%);
+  box-shadow: inset 0 2px 4px rgba(0,0,0,.34), 0 1px 0 rgba(255,255,255,.05);
+  pointer-events: none;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+#quickSettingsPanel .quick-setting-toggle .toggle-slider::after {
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #f8fafc, #cbd5e1);
+  box-shadow: 0 1px 4px rgba(0,0,0,.38);
+  pointer-events: none;
+  transform: translate3d(0,0,0);
+  transition: transform .24s cubic-bezier(.22,.68,.18,1), background .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+#quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:checked + .toggle-slider {
+  border-color: #67e8f9;
+  background: linear-gradient(105deg, #0891b2 0%, #2563eb 55%, #6366f1 100%);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,.2), 0 0 0 2px rgba(34,211,238,.13), 0 0 10px rgba(56,189,248,.2);
+}
+#quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:checked + .toggle-slider::after {
+  transform: translate3d(14px,0,0);
+  border-color: #fff;
+  background: linear-gradient(145deg, #fff, #e0f2fe);
+}
+#quickSettingsPanel .quick-setting-toggle:has(input[type="checkbox"]:focus-visible) .toggle-slider {
+  outline: 2px solid var(--vcp-focus-ring, #527bb9);
+  outline-offset: 3px;
+}
+#quickSettingsPanel .quick-setting-toggle:has(input[type="checkbox"]:disabled) {
+  opacity: .55;
+  cursor: not-allowed;
+}
+#quickSettingsPanel .quick-setting-toggle:has(input[type="checkbox"]:disabled) .toggle-slider {
+  filter: saturate(.5);
+}
+body[data-theme="light"] #quickSettingsPanel .quick-setting-toggle .toggle-slider {
+  border-color: #aebbd0;
+  background: linear-gradient(180deg, #edf2f8 0%, #dbe4f0 100%);
+  box-shadow: inset 0 2px 4px rgba(41,58,88,.14), 0 1px 0 rgba(255,255,255,.9);
+}
+body[data-theme="light"] #quickSettingsPanel .quick-setting-toggle .toggle-slider::after {
+  border-color: #fff;
+  background: linear-gradient(145deg, #fff, #e8eef7);
+  box-shadow: 0 1px 4px rgba(31,48,78,.22);
+}
+body[data-theme="light"] #quickSettingsPanel .quick-setting-toggle input[type="checkbox"]:checked + .toggle-slider {
+  border-color: #315fc4;
+  background: linear-gradient(105deg, #2875cb 0%, #315fc4 58%, #6354c7 100%);
+  box-shadow: inset 0 1px 2px rgba(255,255,255,.24), 0 0 0 2px rgba(49,95,196,.14);
+}
+body[data-theme="light"] #quickSettingsPanel .quick-setting-toggle:has(input[type="checkbox"]:focus-visible) .toggle-slider {
+  outline-color: #2458a6;
+}
+@media (prefers-reduced-motion: reduce) {
+  #quickSettingsPanel .quick-setting-toggle .toggle-slider,
+  #quickSettingsPanel .quick-setting-toggle .toggle-slider::after {
+    transition-duration: 130ms !important;
+  }
+}
+
+

@@ -8,9 +8,16 @@
  */
 const isShowcaseMode = globalThis.VCPShowcaseTools?.isShowcaseMode === true;
 const isSettingsShowcaseMode = globalThis.VCPShowcaseTools?.isSettingsShowcaseMode === true;
+const showcasePreset = globalThis.VCPShowcaseMode?.preset || (isSettingsShowcaseMode ? 'github-settings' : 'github-main');
 const SEASONAL_FEATURES_BUILD_ENABLED = globalThis.VCP_SEASONAL_CONFIG?.enabled === true;
 // One-time preference migration that re-enables snowfall for users upgrading from a build where it was disabled.
 const HOLIDAY_SEASONAL_DEFAULT_VERSION = 2;
+// One-time migration to make AUTO the startup mode for every general audio control.
+const AUTO_AUDIO_DEFAULTS_VERSION = 1;
+// Must be initialized before setSettingsPreferencesReady(false) performs its
+// first top-level UI refresh, which can call the disclosure animation helper.
+// Declaring this beside the other startup state avoids a temporal-dead-zone error.
+const disclosurePanelAnimations = new WeakMap();
 const showcaseToolbar = document.getElementById('showcaseToolbar');
 const showcaseModeBtn = document.getElementById('showcaseModeBtn');
 const viewCaptureModeBtn = document.getElementById('viewCaptureModeBtn');
@@ -22,6 +29,10 @@ const showcaseToolbarHint = document.querySelector('.showcase-toolbar-copy small
 const settingsShowcaseModeBtn = document.getElementById('settingsShowcaseModeBtn');
 const showcaseExitBtn = document.getElementById('showcaseExitBtn');
 const showcaseCaptureStatus = document.getElementById('showcaseCaptureStatus');
+const showcasePresetSelect = document.getElementById('showcasePresetSelect');
+const showcaseCaptureFormatSelect = document.getElementById('showcaseCaptureFormat');
+let showcasePreviewAnimationTimer = null;
+let showcaseAbWaveformDemoTimer = null;
 const slider = document.getElementById('volumeSlider');
 const sliderFill = document.getElementById('sliderFill');
 const volumeValue = document.getElementById('volumeValue');
@@ -504,7 +515,7 @@ const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 // Default cadence stays unchanged unless power saving is explicitly enabled.
 const ENERGY_SAVING_MODES = ['balanced', 'performance', 'efficiency'];
 const SETTINGS_CONFIG_FORMAT = 'volume-controller-pro-settings';
-const SETTINGS_CONFIG_SCHEMA_VERSION = 58;
+const SETTINGS_CONFIG_SCHEMA_VERSION = 59;
 const VISUALIZER_GTA_THEME_VERSION = 1;
 const SETTINGS_CONFIG_MAX_BYTES = 1024 * 1024;
 
@@ -566,6 +577,34 @@ function writeLocalSettings(values) {
   const operation = localSettingsWriteQueue.then(() => chrome.storage.local.set(values));
   localSettingsWriteQueue = operation.catch(() => {});
   return operation;
+}
+
+// EN: Serialize Quick Settings actions so rapid clicks cannot race storage writes or audio-graph updates.
+// RU: Последовательно выполняет действия быстрых настроек, чтобы быстрые клики не конкурировали за запись и обновление аудиографа.
+// UK: Послідовно виконує дії швидких налаштувань, щоб швидкі кліки не створювали гонки запису й оновлення аудіографа.
+let quickSettingsActionQueue = Promise.resolve();
+function enqueueQuickSettingsAction(action) {
+  const operation = quickSettingsActionQueue.catch(() => {}).then(async () => {
+    try {
+      await action();
+    } catch (error) {
+      // Consume unexpected handler failures so discarded UI promises never become unhandled rejections.
+      console.warn('Quick Settings action failed:', error?.message || error);
+    }
+  });
+  // Each queued operation resolves after handling its own error, so one failure
+  // cannot block later clicks or leave the sequence in a rejected state.
+  quickSettingsActionQueue = operation;
+  return operation;
+}
+
+function bindQuickSettingToggle(control, setter) {
+  if (!control || typeof setter !== 'function') return;
+  control.addEventListener('change', (event) => {
+    const source = event.currentTarget || event.target;
+    const requestedState = source.checked === true;
+    void enqueueQuickSettingsAction(() => setter(requestedState));
+  });
 }
 
 // EN: Applies a selectable GTA VI gradient as the popup's accent system without changing audio behavior.
@@ -829,7 +868,7 @@ let themeMode = 'system';
 let themeDayStartTime = '07:00';
 let themeNightStartTime = '19:00';
 let gtaPalette = 'classic';
-let gtaPaletteGalleryExpanded = true;
+let gtaPaletteGalleryExpanded = false;
 let rgbGlowEnabled = true;
 let showScrollbar = true;
 let visualizerStyle = 'bars';
@@ -1047,6 +1086,13 @@ function applyTranslations() {
   if (typeof renderSoundPresetCards === 'function') renderSoundPresetCards();
   // Re-apply the disclosure's localized expand/collapse accessibility label after language changes.
   setVisualizerSettingsExpanded(Boolean(visualizerSettingsContent && !visualizerSettingsContent.hidden));
+  const previousActionButton = document.getElementById('mediaPreviousBtn');
+  if (previousActionButton) {
+    const regularYouTube = currentTabPlatform === 'youtube' && !/^https:\/\/music\.youtube\.com(?:[/:?#]|$)/i.test(String(currentTabUrl || ''));
+    const previousActionKey = regularYouTube ? 'mediaPreviousWatchedVideo' : 'mediaPrevious';
+    previousActionButton.setAttribute('aria-label', t(previousActionKey));
+    previousActionButton.title = t(previousActionKey);
+  }
   updateMediaTransportAvailability();
 }
 
@@ -2111,6 +2157,8 @@ let currentTabPlatform = '';
 let currentTabUrl = '';
 let capturedTabId = null;
 let extensionCaptureActive = false;
+// Preserve the live offscreen sampler while the popup hands its captured tab to a dedicated showcase tab.
+let preserveVisualizerSamplingOnPageHide = false;
 let captureTransitionInProgress = false;
 let captureTransitionStatus = null;
 let captureIndicatorError = false;
@@ -2160,7 +2208,7 @@ let bassEnhancerAmount = 25;
 let spatialEnabled = false;
 let spatialAmount = 20;
 const DEFAULT_PROCESSED_OUTPUT_BOOST_DB = 0;
-const DEFAULT_PROCESSED_OUTPUT_BOOST_MODE = 'manual';
+const DEFAULT_PROCESSED_OUTPUT_BOOST_MODE = 'auto';
 const MAX_PROCESSED_OUTPUT_BOOST_DB = 18;
 let processedOutputBoostDb = DEFAULT_PROCESSED_OUTPUT_BOOST_DB;
 let processedOutputBoostMode = DEFAULT_PROCESSED_OUTPUT_BOOST_MODE;
@@ -2519,7 +2567,7 @@ function bindServiceProfileControls() {
   for (const key of SERVICE_PROFILE_KEYS) {
     const controls = SERVICE_PROFILE_CONTROLS[key];
     if (controls.enabled) controls.enabled.addEventListener('change', (event) => { void setServiceProfileEnabled(key, event.target.checked); });
-    if (controls.quickEnabled) controls.quickEnabled.addEventListener('change', (event) => { void setServiceProfileEnabled(key, event.target.checked); });
+    bindQuickSettingToggle(controls.quickEnabled, (enabled) => setServiceProfileEnabled(key, enabled));
     const bindings = [
       [controls.volume, 'volume'], [controls.bassEnabled, 'bassBoostEnabled'], [controls.bassDb, 'bassBoostDb'],
       [controls.voiceEnabled, 'voiceBoostEnabled'], [controls.voiceDb, 'voiceBoostDb'],
@@ -4524,6 +4572,112 @@ async function setShowMediaControls(enabled) {
   }
 }
 
+// EN: Animates disclosure panels without changing their state or disabling motion accessibility.
+// RU: Плавно раскрывает панели, сохраняя корректное состояние и поддержку reduced motion.
+// UK: Плавно розгортає панелі, зберігаючи правильний стан і підтримку reduced motion.
+function setAnimatedDisclosurePanel(panel, expanded) {
+  if (!panel) return;
+  const shouldExpand = expanded === true;
+  const wasVisible = panel.hidden !== true;
+  const previousState = disclosurePanelAnimations.get(panel);
+
+  // updateGraphicEqUI/updateParametricEqUI can run repeatedly while a panel is
+  // animating. Keep the in-flight animation when its target has not changed;
+  // restarting it on every refresh prevents it from ever finishing and leaves
+  // the panel clipped at a partial height (which looked like deleted content).
+  if (previousState && previousState.expanded === shouldExpand &&
+      previousState.animation && previousState.animation.playState !== 'idle' &&
+      previousState.animation.playState !== 'finished') {
+    return;
+  }
+
+  const previousAnimation = previousState && previousState.animation;
+  const startHeight = wasVisible ? Math.max(0, panel.getBoundingClientRect().height) : 0;
+  const measuredOpacity = wasVisible && typeof window.getComputedStyle === 'function'
+    ? Number.parseFloat(window.getComputedStyle(panel).opacity)
+    : (wasVisible ? 1 : 0);
+  const startOpacity = Number.isFinite(measuredOpacity) ? Math.max(0, Math.min(1, measuredOpacity)) : (wasVisible ? 1 : 0);
+
+  if (previousAnimation) {
+    disclosurePanelAnimations.delete(panel);
+    previousAnimation.cancel();
+  }
+  if (wasVisible === shouldExpand && !previousAnimation) {
+    panel.inert = !shouldExpand;
+    return;
+  }
+
+  let hiddenAncestor = panel.parentElement;
+  while (hiddenAncestor && !hiddenAncestor.hidden) hiddenAncestor = hiddenAncestor.parentElement;
+  const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canAnimate = typeof panel.animate === 'function' && !reducedMotion && !document.hidden && !hiddenAncestor;
+
+  if (!canAnimate) {
+    panel.hidden = !shouldExpand;
+    panel.inert = !shouldExpand;
+    panel.classList.remove('is-opening', 'is-closing');
+    panel.style.removeProperty('overflow');
+    return;
+  }
+
+  if (shouldExpand) {
+    panel.hidden = false;
+    panel.inert = false;
+  } else {
+    panel.inert = true;
+  }
+
+  const targetHeight = shouldExpand ? Math.max(0, panel.scrollHeight) : 0;
+  const targetOpacity = shouldExpand ? 1 : 0;
+  panel.style.overflow = 'hidden';
+  panel.classList.toggle('is-opening', shouldExpand);
+  panel.classList.toggle('is-closing', !shouldExpand);
+
+  const animation = panel.animate([
+    { height: `${startHeight}px`, opacity: startOpacity, transform: shouldExpand ? 'translateY(-5px)' : 'translateY(0)' },
+    { height: `${targetHeight}px`, opacity: targetOpacity, transform: shouldExpand ? 'translateY(0)' : 'translateY(-4px)' }
+  ], {
+    duration: shouldExpand ? 260 : 190,
+    easing: 'cubic-bezier(.22,.68,.18,1)',
+    fill: 'both'
+  });
+  disclosurePanelAnimations.set(panel, { animation, expanded: shouldExpand });
+  animation.onfinish = () => {
+    const activeState = disclosurePanelAnimations.get(panel);
+    if (!activeState || activeState.animation !== animation) return;
+    disclosurePanelAnimations.delete(panel);
+    animation.cancel();
+    panel.style.removeProperty('overflow');
+    panel.classList.remove('is-opening', 'is-closing');
+    panel.hidden = !shouldExpand;
+    panel.inert = !shouldExpand;
+  };
+}
+
+// EN: Highlights a changed automatic EQ value without forcing synchronous layout.
+// RU: Подсвечивает новое значение EQ без принудительного синхронного пересчёта layout.
+// UK: Підсвічує нове значення EQ без примусового синхронного перерахунку layout.
+const graphicEqBandAnimations = new WeakMap();
+function animateGraphicEqBandChange(band) {
+  if (!band || typeof band.animate !== 'function') return;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const previous = graphicEqBandAnimations.get(band);
+  if (previous) {
+    graphicEqBandAnimations.delete(band);
+    previous.cancel();
+  }
+  const animation = band.animate([
+    { transform: 'translateY(0) scale(1)', filter: 'brightness(1)' },
+    { transform: 'translateY(-2px) scale(1.015)', filter: 'brightness(1.16)' },
+    { transform: 'translateY(0) scale(1)', filter: 'brightness(1)' }
+  ], { duration: 390, easing: 'cubic-bezier(.2,.72,.25,1)' });
+  graphicEqBandAnimations.set(band, animation);
+  animation.onfinish = () => {
+    if (graphicEqBandAnimations.get(band) !== animation) return;
+    graphicEqBandAnimations.delete(band);
+  };
+}
+
 // EN: Drives the five EQ meter columns from live FFT energy in the matching frequency ranges.
 // RU: Двигает пять индикаторов эквалайзера по реальной FFT-энергии соответствующих частот.
 // UK: Рухається п'ять індикаторів еквалайзера за реальною FFT-енергією відповідних частот.
@@ -4557,7 +4711,7 @@ function updateGraphicEqReactiveMeters(bins = spectrumState.target) {
       level = Math.pow(Math.max(0, Math.min(1, (energy - 0.018) / 0.48)), 0.72);
     }
     const percent = Math.round(level * 100);
-    fill.style.height = `${percent}%`;
+    fill.style.setProperty('--eq-meter-level', level.toFixed(3));
     const meter = fill.parentElement;
     if (meter) {
       meter.classList.toggle('is-active', hasLiveSignal && percent > 3);
@@ -4651,12 +4805,7 @@ function updateGraphicEqUI() {
     input.disabled = !settingsPreferencesReady || !graphicEqEnabled;
     const band = input.closest ? input.closest('.media-eq-band') : input.parentElement;
     if (band) {
-      if (valueChanged) {
-        band.classList.remove('is-live-updating');
-        // Restart the short highlight only when the displayed dB value really changes.
-        void band.offsetWidth;
-        band.classList.add('is-live-updating');
-      }
+      if (valueChanged) animateGraphicEqBandChange(band);
       band.classList.toggle('is-auto', graphicEqAuto && graphicEqEnabled);
       band.classList.toggle('is-manual', !graphicEqAuto && graphicEqEnabled);
       band.classList.toggle('is-disabled', !graphicEqEnabled || !settingsPreferencesReady);
@@ -4675,7 +4824,7 @@ function updateGraphicEqUI() {
     graphicEqDisclosure.setAttribute('title', label);
     graphicEqDisclosure.classList.toggle('is-active', graphicEqExpanded);
   }
-  if (graphicEqPanel) graphicEqPanel.hidden = !graphicEqExpanded;
+  if (graphicEqPanel) setAnimatedDisclosurePanel(graphicEqPanel, graphicEqExpanded);
 }
 
 function getParametricEqActiveBandIndices() {
@@ -4697,6 +4846,7 @@ function createParametricEqBandRow(index) {
   const row = document.createElement('div');
   row.className = 'parametric-eq-row';
   row.dataset.parametricBandIndex = String(index);
+  row.style.setProperty('--peq-row-index', String(index));
 
   const title = document.createElement('div');
   title.className = 'parametric-eq-row-title';
@@ -4776,7 +4926,7 @@ function renderParametricEqBandRows() {
 function updateParametricEqUI() {
   if (!parametricEqBandsContainer) return;
   if (parametricEqBandsContainer.dataset.renderedMode !== parametricEqMode) renderParametricEqBandRows();
-  if (parametricEqBody) parametricEqBody.hidden = !parametricEqExpanded;
+  if (parametricEqBody) setAnimatedDisclosurePanel(parametricEqBody, parametricEqExpanded);
   if (parametricEqDisclosure) {
     const labelKey = parametricEqExpanded ? 'parametricEqCollapse' : 'parametricEqExpand';
     const label = t(labelKey);
@@ -4837,6 +4987,8 @@ function updateParametricEqUI() {
     controls.gainInput.disabled = disabled;
     controls.qInput.disabled = disabled;
     controls.row.classList.toggle('is-disabled', disabled);
+    // AUTO rows are read-only previews of the active genre curve, not unavailable content.
+    controls.row.classList.toggle('is-auto', parametricEqAuto);
   });
 }
 
@@ -5151,6 +5303,7 @@ function updateMediaTransportAvailability() {
   const isTikTokTab = currentTabPlatform === 'tiktok';
   const isTwitchTab = currentTabPlatform === 'twitch';
   const isKickTab = currentTabPlatform === 'kick';
+  const isYouTubeTab = currentTabPlatform === 'youtube' && !/^https:\/\/music\.youtube\.com(?:[/:?#]|$)/i.test(String(currentTabUrl || ''));
   const supportsPlaylistTransport = ['youtube', 'spotify', 'soundcloud'].includes(currentTabPlatform);
   const supportsVideoNavigation = supportsPlaylistTransport || isTikTokTab || isTwitchTab || isKickTab;
   const captureAvailableHere = currentTabHasCapture();
@@ -5162,13 +5315,15 @@ function updateMediaTransportAvailability() {
   const seekControls = [document.getElementById('mediaSeekBackBtn'), document.getElementById('mediaSeekForwardBtn')].filter(Boolean);
   navigationControls.forEach((button) => {
     button.disabled = !supportsVideoNavigation || !captureAvailableHere;
-    const label = isTikTokTab
-      ? t(button === previousButton ? 'mediaTikTokPreviousVideo' : 'mediaTikTokNextVideo')
-      : isTwitchTab
-        ? t(button === previousButton ? 'mediaTwitchPreviousItem' : 'mediaTwitchNextItem')
-        : isKickTab
-          ? t(button === previousButton ? 'mediaKickPreviousItem' : 'mediaKickNextItem')
-          : t(button.dataset.i18nAriaLabel || (button === previousButton ? 'mediaPrevious' : 'mediaNext'));
+    const label = button === previousButton && isYouTubeTab
+      ? t('mediaPreviousWatchedVideo')
+      : isTikTokTab
+        ? t(button === previousButton ? 'mediaTikTokPreviousVideo' : 'mediaTikTokNextVideo')
+        : isTwitchTab
+          ? t(button === previousButton ? 'mediaTwitchPreviousItem' : 'mediaTwitchNextItem')
+          : isKickTab
+            ? t(button === previousButton ? 'mediaKickPreviousItem' : 'mediaKickNextItem')
+            : t(button.dataset.i18nAriaLabel || 'mediaNext');
     button.setAttribute('aria-label', label);
     if (!captureAvailableHere) {
       button.title = t(extensionCaptureActive ? 'mediaCaptureOtherTab' : (currentTabSupportsCapture ? 'mediaExtensionOff' : 'siteNotSupported'));
@@ -5306,6 +5461,7 @@ async function runMediaControl(action, extra = {}) {
     else if (action === 'seekBackward') mediaControlStatus.textContent = t('mediaSeekBackwardDone');
     else if (action === 'seekForward') mediaControlStatus.textContent = t('mediaSeekForwardDone');
     else if (action === 'seekTo') mediaControlStatus.textContent = t(result.playing ? 'mediaPlaying' : 'mediaPaused');
+    else if (action === 'previous' && result.navigation === 'previous-video') mediaControlStatus.textContent = t('mediaPreviousVideoDone');
     else if (currentTabPlatform === 'tiktok' && action === 'previous') mediaControlStatus.textContent = t('mediaTikTokPreviousDone');
     else if (currentTabPlatform === 'tiktok' && action === 'next') mediaControlStatus.textContent = t('mediaTikTokNextDone');
     else if (currentTabPlatform === 'twitch' && action === 'previous') mediaControlStatus.textContent = t('mediaTwitchPreviousDone');
@@ -5975,6 +6131,7 @@ function buildRecommendedSettings(preserved = {}) {
     rgbGlow: true,
     showScrollbar: true,
     gtaPaletteGalleryExpanded: false,
+    autoAudioDefaultsVersion: AUTO_AUDIO_DEFAULTS_VERSION,
     volume: 1,
     muted: false,
     lastBoostValue: 200,
@@ -6039,6 +6196,17 @@ function buildRecommendedSettings(preserved = {}) {
     graphicEqEnabled: true,
     graphicEqAuto: true,
     graphicEqBands: [0, 0, 0, 0, 0],
+    parametricEqEnabled: true,
+    parametricEqAuto: true,
+    parametricEqMode: '20',
+    parametricEqBands: VCPParametricEq.createDefaultBands(),
+    parametricEqPreampDb: 0,
+    deviceTuningMode: 'auto',
+    deviceTuningProfile: 'neutral',
+    deviceTuningStrength: 50,
+    deviceCalibrationProfile: null,
+    processedOutputBoostDb: DEFAULT_PROCESSED_OUTPUT_BOOST_DB,
+    processedOutputBoostMode: 'auto',
     stereoWidth: 100,
     crossfeedEnabled: false,
     crossfeedAmount: 30,
@@ -6101,6 +6269,17 @@ async function applyRecommendedSettings() {
     graphicEqEnabled = recommended.graphicEqEnabled !== false;
     graphicEqAuto = recommended.graphicEqAuto !== false;
     graphicEqBands = Array.isArray(recommended.graphicEqBands) ? [...recommended.graphicEqBands] : [0, 0, 0, 0, 0];
+    parametricEqEnabled = recommended.parametricEqEnabled !== false;
+    parametricEqAuto = recommended.parametricEqAuto !== false;
+    parametricEqMode = VCPParametricEq.isValidMode(recommended.parametricEqMode) ? recommended.parametricEqMode : '20';
+    parametricEqBands = VCPParametricEq.normalizeBands(recommended.parametricEqBands);
+    parametricEqPreampDb = Number.isFinite(recommended.parametricEqPreampDb) ? recommended.parametricEqPreampDb : 0;
+    deviceTuningMode = 'auto';
+    deviceTuningProfile = VCPAudioDeviceProfiles.classifyOutputLabel(audioOutputDevice.label);
+    deviceTuningStrength = recommended.deviceTuningStrength;
+    deviceCalibrationProfile = null;
+    processedOutputBoostDb = recommended.processedOutputBoostDb;
+    processedOutputBoostMode = 'auto';
     stereoWidth = recommended.stereoWidth;
     crossfeedEnabled = recommended.crossfeedEnabled;
     crossfeedAmount = recommended.crossfeedAmount;
@@ -6138,6 +6317,8 @@ async function applyRecommendedSettings() {
       compressorEnabled: recommended.compressorEnabled,
       compressorStrength: recommended.compressorStrength,
       advancedControlModes: VCPManualAutoControls.normalize(recommended.advancedControlModes),
+      parametricEqEnabled, parametricEqAuto, parametricEqMode, parametricEqBands, parametricEqPreampDb,
+      deviceTuningMode, deviceTuningProfile, deviceTuningStrength, deviceCalibrationProfile,
       stereoWidth, crossfeedEnabled, crossfeedAmount, bassEnhancerEnabled, bassEnhancerAmount, spatialEnabled, spatialAmount,
       activeAudioPreset: recommended.activeAudioPreset,
       lastBoostValue: recommended.lastBoostValue
@@ -6200,6 +6381,9 @@ async function applyRecommendedSettings() {
     updateAudioPanelVisibilityUI();
     updateAutoGenreStatusUI();
     updateGraphicEqUI();
+    updateParametricEqUI();
+    updateDeviceTuningUI();
+    updateProcessedOutputBoostUI();
     updateGtaPaletteGalleryDisclosure();
     updateScrollbarVisibilityUI();
     applyTheme(themeMode);
@@ -6214,6 +6398,7 @@ async function applyRecommendedSettings() {
 
     const autoGenreResult = await chrome.runtime.sendMessage({ type: 'AUTO_GENRE_SETTINGS', enabled: true }).catch(() => null);
     const visualizerSettingsSaved = await persistVisualizerOptionsToBackground();
+    await applyProcessedOutputBoost(false);
     if (spectrumState.captureActive) {
       const visualizerResult = await chrome.runtime.sendMessage({ type: 'VISUALIZER_CONTROL', enabled: shouldSampleSpectrum() }).catch(() => null);
       if (!visualizerResult || visualizerResult.success !== true) {
@@ -6247,7 +6432,7 @@ async function applyRecommendedSettings() {
 // UK: Скидання спочатку зберігає повний набір типових значень, а потім оновлює інтерфейс і runtime-стан.
 async function resetFactorySettings() {
   const defaults = {
-    uiMode: 'simple', showUiModeSelector: true, uiModeSelectorExpanded: true, language: getDefaultUiLanguage(), themeMode: 'system', themeDayStartTime: '07:00', themeNightStartTime: '19:00', gtaPalette: 'classic', gtaPaletteVersion: GTA6_PALETTE_VERSION, rgbGlow: true, showScrollbar: true, gtaPaletteGalleryExpanded: true,
+    uiMode: 'simple', showUiModeSelector: true, uiModeSelectorExpanded: true, language: getDefaultUiLanguage(), themeMode: 'system', themeDayStartTime: '07:00', themeNightStartTime: '19:00', gtaPalette: 'classic', gtaPaletteVersion: GTA6_PALETTE_VERSION, rgbGlow: true, showScrollbar: true, gtaPaletteGalleryExpanded: false, autoAudioDefaultsVersion: AUTO_AUDIO_DEFAULTS_VERSION,
     volume: 1, muted: false, lastBoostValue: 200, processedOutputBoostDb: DEFAULT_PROCESSED_OUTPUT_BOOST_DB, processedOutputBoostMode: DEFAULT_PROCESSED_OUTPUT_BOOST_MODE,
     favoriteSettingIds: [], settingsFavoritesOnly: false,
     bassBoostEnabled: true, bassBoostDb: 3, bassToneMode: 'balanced',
@@ -6645,7 +6830,7 @@ function validateSettingsConfig(config) {
   const importedHideInactiveEffects = config.schemaVersion >= 25 ? value.hideInactiveEffects : false;
   const importedShowLimiterOffWarning = config.schemaVersion >= 25 ? value.showLimiterOffWarning : false;
   const importedShowScrollbar = config.schemaVersion >= 26 ? value.showScrollbar : true;
-  const importedGtaPaletteGalleryExpanded = config.schemaVersion >= 27 ? value.gtaPaletteGalleryExpanded : true;
+  const importedGtaPaletteGalleryExpanded = config.schemaVersion >= 27 ? value.gtaPaletteGalleryExpanded : false;
   const importedQuickSettingsExpanded = config.schemaVersion >= 28 ? value.quickSettingsExpanded : false;
   const importedShowMediaControls = config.schemaVersion >= 29 ? value.showMediaControls : true;
   const importedMediaControlsExpanded = config.schemaVersion >= 29 ? value.mediaControlsExpanded : true;
@@ -7597,7 +7782,7 @@ async function importSettingsFromCfg(file) {
     serviceAudioProfiles = normalizeServiceAudioProfiles(imported);
     customAudioProfiles = normalizeStoredFeatureProfiles(imported.customAudioProfiles);
     processedOutputBoostDb = normalizeProcessedOutputBoostDb(imported.processedOutputBoostDb);
-    processedOutputBoostMode = imported.processedOutputBoostMode === 'auto' ? 'auto' : 'manual';
+    processedOutputBoostMode = imported.processedOutputBoostMode === 'manual' ? 'manual' : 'auto';
     updateProcessedOutputBoostUI();
     await applyProcessedOutputBoost(false);
     renderFeatureAudioProfileOptions();
@@ -7950,7 +8135,10 @@ const spectrogramState = {
   renderRaf: 0,
   renderGeneration: 0,
   rendering: false,
-  renderDirty: false
+  renderDirty: false,
+  frameRevision: 0,
+  renderedRevision: 0,
+  lastFrameAt: 0
 };
 
 // Heat-map palettes are user-selectable; the LUT keeps per-frame rendering cheap.
@@ -8309,6 +8497,7 @@ function renderSpectrogram({ chunked = false } = {}) {
   const background = activeColors[0];
   const colorLut = spectrogramColorLut;
   const historySnapshot = spectrogramState.history.slice();
+  const renderRevision = spectrogramState.frameRevision;
   const sampleCount = historySnapshot.length;
   const bandCount = Math.max(1, visualizerBands);
   const maxAge = Math.max(0, spectrogramState.maxRows - 1);
@@ -8375,6 +8564,7 @@ function renderSpectrogram({ chunked = false } = {}) {
   const finishRender = () => {
     if (generation !== spectrogramState.renderGeneration) return;
     context.putImageData(frame, 0, 0);
+    spectrogramState.renderedRevision = Math.max(spectrogramState.renderedRevision, renderRevision);
 
     if (spectrogramGridEnabled) {
       context.save();
@@ -8455,11 +8645,16 @@ function renderSpectrogram({ chunked = false } = {}) {
 // RU: Добавляет один временной срез частотных данных в историю спектрограммы.
 // UK: Додає один часовий зріз частотних даних до історії спектрограми.
 function appendSpectrogramFrame(bands) {
-  const safeFrame = Array.from({ length: visualizerBands }, (_, index) => {
-    const value = Number(bands[index] || 0);
-    return Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
-  });
+  // Fixed-width typed rows avoid allocating boxed Number arrays for every FFT
+  // frame. The history remains capped by maxRows, keeping memory bounded.
+  const safeFrame = new Float32Array(visualizerBands);
+  for (let index = 0; index < visualizerBands; index += 1) {
+    const value = Number(bands?.[index] || 0);
+    safeFrame[index] = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+  }
   spectrogramState.history.unshift(safeFrame);
+  spectrogramState.frameRevision += 1;
+  spectrogramState.lastFrameAt = performance.now();
   if (spectrogramState.history.length > spectrogramState.maxRows) {
     spectrogramState.history.length = spectrogramState.maxRows;
   }
@@ -8471,6 +8666,8 @@ function appendSpectrogramFrame(bands) {
 // UK: Очищає історію спектрограми та перемальовує порожній стан.
 function clearSpectrogram() {
   spectrogramState.history = [];
+  spectrogramState.frameRevision += 1;
+  spectrogramState.lastFrameAt = 0;
   renderSpectrogram({ chunked: true });
 }
 
@@ -9076,9 +9273,16 @@ function updateSpectrumLevelMeters() {
   const offset = Number.isFinite(meterDisplayOffsetDb) ? meterDisplayOffsetDb : 0;
   const rmsDb = Number.isFinite(spectrumState.rmsDb) ? Math.max(-90, Math.min(6, spectrumState.rmsDb + offset)) : -90;
   const peakDb = Number.isFinite(spectrumState.peakDb) ? Math.max(-90, Math.min(6, spectrumState.peakDb + offset)) : -90;
-  const meterWidth = (value) => `${Math.max(0, Math.min(100, ((value + 60) / 66) * 100))}%`;
-  if (visualizerRmsFill) visualizerRmsFill.style.width = meterWidth(rmsDb);
-  if (visualizerPeakFill) visualizerPeakFill.style.width = meterWidth(peakDb);
+  const meterRatio = (value, min, max) => Math.max(0, Math.min(1, (value - min) / (max - min)));
+  const setMeterLevel = (fill, level) => {
+    if (!fill) return;
+    const normalized = Math.max(0, Math.min(1, Number(level) || 0));
+    fill.style.setProperty('--meter-level', normalized.toFixed(3));
+    const meter = fill.closest ? fill.closest('.visualizer-level-meter') : null;
+    if (meter) meter.classList.toggle('is-active', spectrumState.captureActive && normalized > 0.015);
+  };
+  setMeterLevel(visualizerRmsFill, meterRatio(rmsDb, -60, 6));
+  setMeterLevel(visualizerPeakFill, meterRatio(peakDb, -60, 6));
   if (visualizerRmsValue) visualizerRmsValue.textContent = `${rmsDb.toFixed(1)} dBFS`;
   if (visualizerPeakValue) visualizerPeakValue.textContent = `${peakDb.toFixed(1)} dBFS`;
 
@@ -9089,20 +9293,17 @@ function updateSpectrumLevelMeters() {
   const lra = Number.isFinite(spectrumState.loudnessRange) ? Math.max(0, Math.min(50, spectrumState.loudnessRange)) : null;
   const truePeak = Number.isFinite(spectrumState.truePeakDbtp) ? Math.max(-100, Math.min(12, spectrumState.truePeakDbtp + offset)) : null;
   const truePeakHold = Number.isFinite(spectrumState.truePeakHoldDbtp) ? Math.max(-100, Math.min(12, spectrumState.truePeakHoldDbtp + offset)) : null;
-  const lufsWidth = (value) => `${Math.max(0, Math.min(100, ((value + 70) / 76) * 100))}%`;
-  const lraWidth = (value) => `${Math.max(0, Math.min(100, (value / 24) * 100))}%`;
-  const peakWidth = (value) => `${Math.max(0, Math.min(100, ((value + 60) / 72) * 100))}%`;
 
   if (visualizerLufsMomentaryValue) visualizerLufsMomentaryValue.textContent = momentaryLufs === null ? '- LUFS' : `${momentaryLufs.toFixed(1)} LUFS`;
   if (visualizerLufsShortTermValue) visualizerLufsShortTermValue.textContent = shortTermLufs === null ? '- LUFS' : `${shortTermLufs.toFixed(1)} LUFS`;
   if (visualizerLufsIntegratedValue) visualizerLufsIntegratedValue.textContent = integratedLufs === null ? '- LUFS' : `${integratedLufs.toFixed(1)} LUFS`;
   if (visualizerLraValue) visualizerLraValue.textContent = lra === null ? '- LU' : `${lra.toFixed(1)} LU`;
   if (visualizerTruePeakValue) visualizerTruePeakValue.textContent = truePeak === null ? '- dBTP' : `${truePeak.toFixed(1)} dBTP${truePeakHold !== null ? ` · max ${truePeakHold.toFixed(1)}` : ''}`;
-  if (visualizerLufsMomentaryFill) visualizerLufsMomentaryFill.style.width = momentaryLufs === null ? '0%' : lufsWidth(momentaryLufs);
-  if (visualizerLufsShortTermFill) visualizerLufsShortTermFill.style.width = shortTermLufs === null ? '0%' : lufsWidth(shortTermLufs);
-  if (visualizerLufsIntegratedFill) visualizerLufsIntegratedFill.style.width = integratedLufs === null ? '0%' : lufsWidth(integratedLufs);
-  if (visualizerLraFill) visualizerLraFill.style.width = lra === null ? '0%' : lraWidth(lra);
-  if (visualizerTruePeakFill) visualizerTruePeakFill.style.width = truePeak === null ? '0%' : peakWidth(truePeak);
+  setMeterLevel(visualizerLufsMomentaryFill, momentaryLufs === null ? 0 : meterRatio(momentaryLufs, -70, 6));
+  setMeterLevel(visualizerLufsShortTermFill, shortTermLufs === null ? 0 : meterRatio(shortTermLufs, -70, 6));
+  setMeterLevel(visualizerLufsIntegratedFill, integratedLufs === null ? 0 : meterRatio(integratedLufs, -70, 6));
+  setMeterLevel(visualizerLraFill, lra === null ? 0 : meterRatio(lra, 0, 24));
+  setMeterLevel(visualizerTruePeakFill, truePeak === null ? 0 : meterRatio(truePeak, -60, 12));
 
   if (visualizerMeasurementDuration) {
     const seconds = Math.max(0, Math.floor(Number(spectrumState.measurementDurationSeconds) || 0));
@@ -9141,7 +9342,7 @@ function acceptSpectrumMessage(message) {
   spectrumState.loudnessRange = spectrumState.captureActive && Number.isFinite(message.loudnessRange) ? Math.max(0, Math.min(50, message.loudnessRange)) : null;
   spectrumState.truePeakDbtp = spectrumState.captureActive && Number.isFinite(message.truePeakDbtp) ? Math.max(-100, Math.min(12, message.truePeakDbtp)) : null;
   spectrumState.truePeakHoldDbtp = spectrumState.captureActive && Number.isFinite(message.truePeakHoldDbtp) ? Math.max(-100, Math.min(12, message.truePeakHoldDbtp)) : null;
-  spectrumState.measurementDurationSeconds = spectrumState.captureActive && Number.isFinite(message.measurementDurationSeconds) ? Math.max(0, Math.min(600, message.measurementDurationSeconds)) : 0;
+  spectrumState.measurementDurationSeconds = spectrumState.captureActive && Number.isFinite(message.measurementDurationSeconds) ? Math.max(0, message.measurementDurationSeconds) : 0;
   // A few messages may already be in transit when Settings opens. Keep the small
   // capture-state snapshot, but do not update hidden meters, histories, or canvases.
   if (settingsPanel?.hidden === false || document.hidden) {
@@ -9208,7 +9409,7 @@ function acceptLoudnessMessage(message) {
   spectrumState.truePeakDbtp = finiteOrNull(message.truePeakDbtp, -100, 12);
   spectrumState.truePeakHoldDbtp = finiteOrNull(message.truePeakHoldDbtp, -100, 12);
   spectrumState.measurementDurationSeconds = active && Number.isFinite(message.measurementDurationSeconds)
-    ? Math.max(0, Math.min(600, message.measurementDurationSeconds)) : 0;
+    ? Math.max(0, message.measurementDurationSeconds) : 0;
   if (active) {
     spectrumState.captureActive = true;
   } else if (message && message.active === false) {
@@ -9312,6 +9513,46 @@ function updateAbWaveformUI() {
     liveState.dataset.state = active && maxPeak > 0.0005 ? 'active' : 'idle';
     liveState.textContent = t(active && maxPeak > 0.0005 ? 'abWaveformLive' : (active ? 'abWaveformNoSignal' : 'abWaveformWaiting'));
   }
+}
+
+function startShowcaseAbWaveformDemo() {
+  if (!isSettingsShowcaseMode || showcaseAbWaveformDemoTimer !== null) return;
+  let phase = 0;
+  const updateDemo = () => {
+    if (document.hidden) return;
+    phase += 0.38;
+    const sampleCount = globalThis.VCPAbWaveform?.SAMPLE_COUNT || 128;
+    const original = new Array(sampleCount);
+    const processed = new Array(sampleCount);
+    for (let index = 0; index < sampleCount; index += 1) {
+      const angle = (index / sampleCount) * Math.PI * 2;
+      const source = 0.58 * Math.sin(angle * 2.1 + phase)
+        + 0.22 * Math.sin(angle * 5.2 - phase * 0.7)
+        + 0.08 * Math.sin(angle * 9.1 + phase * 1.3);
+      original[index] = Math.max(-1, Math.min(1, source));
+      processed[index] = Math.max(-1, Math.min(1,
+        source * 0.68 + 0.09 * Math.sin(angle * 3.4 + phase * 0.55)));
+    }
+    abWaveformState.active = true;
+    abWaveformState.original = original;
+    abWaveformState.processed = processed;
+    abWaveformState.timestamp = Date.now();
+    updateAbWaveformUI();
+  };
+  updateDemo();
+  showcaseAbWaveformDemoTimer = window.setInterval(updateDemo, 110);
+}
+
+function startShowcasePreviewAnimations() {
+  if (!isShowcaseMode || showcasePreset === 'github-spectrogram' || showcasePreviewAnimationTimer !== null || spectrumState.captureActive) return;
+  let phase = 0;
+  const updateDemo = () => {
+    if (document.hidden) return;
+    phase += 0.24;
+    globalThis.VCPShowcaseTools?.drawDemoFrequencyVisualizer(document, phase);
+  };
+  updateDemo();
+  showcasePreviewAnimationTimer = window.setInterval(updateDemo, 140);
 }
 
 function acceptAbWaveformMessage(message) {
@@ -9541,9 +9782,10 @@ async function injectPageIndicator(tabId) {
   }
   if (!state.indicator || !state.tracker) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
-  } else {
-    await chrome.tabs.sendMessage(tabId, { type: 'START_TRACK_WATCHER' }).catch(() => {});
   }
+  // The popup only injects content code. The trusted background starts the
+  // metadata watcher after capture ownership is committed, so its first snapshot
+  // cannot be rejected as a pre-capture message.
 }
 
 // EN: Starts capture only for a supported current tab after an explicit user action.
@@ -9675,10 +9917,17 @@ window.addEventListener('pagehide', () => {
   window.clearInterval(scheduledThemeRefreshTimer);
   stopSpectrumRendering();
   if (visualizerViewportObserver) { visualizerViewportObserver.disconnect(); visualizerViewportObserver = null; }
-  // Stop offscreen sampling as soon as the browser popup closes.
-  chrome.runtime.sendMessage({ type: 'VISUALIZER_CONTROL', enabled: false }).catch(() => {});
-  chrome.runtime.sendMessage({ type: 'AB_WAVEFORM_CONTROL', enabled: false }).catch(() => {});
-  abWaveformSamplingEnabled = false;
+  // Do not send a stale OFF command while a capture is being handed to the
+  // dedicated Showcase tab. The new page reclaims sampling and heartbeats it.
+  if (!preserveVisualizerSamplingOnPageHide) {
+    chrome.runtime.sendMessage({ type: 'VISUALIZER_CONTROL', enabled: false }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'AB_WAVEFORM_CONTROL', enabled: false }).catch(() => {});
+    abWaveformSamplingEnabled = false;
+  }
+  if (showcasePreviewAnimationTimer !== null) window.clearInterval(showcasePreviewAnimationTimer);
+  if (showcaseAbWaveformDemoTimer !== null) window.clearInterval(showcaseAbWaveformDemoTimer);
+  showcasePreviewAnimationTimer = null;
+  showcaseAbWaveformDemoTimer = null;
 });
 
 // EN: Bootstrap: load persisted preferences first, then translations/audio settings, and finally inspect capture state.
@@ -9705,13 +9954,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Load persisted UI preferences first, falling back to safe defaults.
     savedPreferences = await chrome.storage.local.get([
     'vcpCustomAudioProfiles', 'vcpSoundPresets', 'vcpActiveSoundPresetId', 'trackAudioProfiles',
-      'uiMode', 'showUiModeSelector', 'uiModeSelectorExpanded', 'language', 'themeMode', 'themeDayStartTime', 'themeNightStartTime', 'gtaPalette', 'gtaPaletteVersion', 'rgbGlow', 'showScrollbar', 'gtaPaletteGalleryExpanded', 'quickSettingsExpanded', 'mainDashboardExpanded', 'activeAudioPreset', 'showMediaControls', 'mediaControlsExpanded', 'graphicEqEnabled', 'graphicEqAuto', 'graphicEqBands', 'advancedControlModes', 'parametricEqEnabled', 'parametricEqAuto', 'parametricEqMode', 'parametricEqBands', 'parametricEqPreampDb', 'protectionMode',
+      'uiMode', 'showUiModeSelector', 'uiModeSelectorExpanded', 'language', 'themeMode', 'themeDayStartTime', 'themeNightStartTime', 'gtaPalette', 'gtaPaletteVersion', 'rgbGlow', 'showScrollbar', 'gtaPaletteGalleryExpanded', 'autoAudioDefaultsVersion', 'quickSettingsExpanded', 'mainDashboardExpanded', 'activeAudioPreset', 'showMediaControls', 'mediaControlsExpanded', 'graphicEqEnabled', 'graphicEqAuto', 'graphicEqBands', 'advancedControlModes', 'parametricEqEnabled', 'parametricEqAuto', 'parametricEqMode', 'parametricEqBands', 'parametricEqPreampDb', 'protectionMode',
       'stereoWidth', 'crossfeedEnabled', 'crossfeedAmount', 'bassEnhancerEnabled', 'bassEnhancerAmount', 'spatialEnabled', 'spatialAmount',
       'visualizerStyle', 'visualizerPalette', 'holidayVisualizerModeEnabled', 'holidaySeasonalDefaultVersion', 'visualizerGtaThemeVersion', 'visualizerGlowEnabled', 'visualizerPeakHoldEnabled', 'spectrogramGridEnabled', 'spectrogramSmoothingEnabled', 'spectrogramGlowEnabled', 'visualizerMeterVisibility',
       'visualizerSensitivity', 'visualizerBands', 'spectrogramPalette', 'spectrogramDuration', 'visualizerAnimationEnabled',
       'deviceTuningMode', 'deviceTuningProfile', 'deviceTuningStrength', 'deviceCalibrationProfile', 'deviceCalibrationTargetCurve', 'voiceDeEsserEnabled', 'voiceCompressionEnabled', 'voiceDetectorEnabled', 'voiceDynamicsMode', 'voiceDeEsserAmount', 'voiceCompressionAmount', 'voiceDetectorSensitivity', 'voiceDynamicsSettingsVersion', 'audioOutputDevice', 'audioDeviceProfiles', 'bassToneMode', 'voiceToneMode',
       'showFrequencyVisualizer', 'showSpectrogram', 'showVisualizerEffectButtons', 'showSpectrogramEffectButtons', 'showBassBoostPanel', 'showVoiceBoostPanel', 'hideInactiveEffects', 'showBoostModeValueLabels', 'showBassBoostModeStatus', 'showVoiceBoostModeStatus', 'showClippingWarning', 'showLimiterOffWarning', 'showAllMessages', 'showCaptureStatusIndicator', 'screenshotToolsEnabled', 'showQuickSettings', 'autoGenreEnabled', 'autoGenreBassManualOverride', 'autoGenreVoiceManualOverride', 'genreParameterModeVersion', 'smartScenesEnabled', 'energySavingEnabled', 'energySavingMode', 'youtubeAudioProfile', 'youtubeMusicAudioProfile', 'spotifyAudioProfile', 'soundcloudAudioProfile', 'tiktokAudioProfile', 'twitchAudioProfile', 'kickAudioProfile', 'audioQualityHistory', 'recentSettingsChanges', 'favoriteSettingIds', 'settingsFavoritesOnly', 'meterDisplayOffsetDb', 'volumeChangeHistory', 'processedOutputBoostDb', 'processedOutputBoostMode'
     ]);
+    const needsAutoAudioDefaultsMigration = savedPreferences.autoAudioDefaultsVersion !== AUTO_AUDIO_DEFAULTS_VERSION;
     trackProfileStore = VCPTrackProfiles.normalizeStore(savedPreferences.trackAudioProfiles);
     updateTrackProfileCardUI();
     const sessionStatus = await chrome.storage.session.get(['autoGenreStatus', 'smartSceneStatus', 'mediaTrackMetadata']).catch(() => ({}));
@@ -9744,7 +9994,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     gtaPalette = normalizeStoredGtaPaletteId(savedPreferences.gtaPalette, savedPreferences.gtaPaletteVersion);
     rgbGlowEnabled = typeof savedPreferences.rgbGlow === 'boolean' ? savedPreferences.rgbGlow : true;
     showScrollbar = typeof savedPreferences.showScrollbar === 'boolean' ? savedPreferences.showScrollbar : true;
-    gtaPaletteGalleryExpanded = typeof savedPreferences.gtaPaletteGalleryExpanded === 'boolean' ? savedPreferences.gtaPaletteGalleryExpanded : true;
+    gtaPaletteGalleryExpanded = needsAutoAudioDefaultsMigration ? false : (typeof savedPreferences.gtaPaletteGalleryExpanded === 'boolean' ? savedPreferences.gtaPaletteGalleryExpanded : false);
     visualizerStyle = VISUALIZER_STYLES.includes(savedPreferences.visualizerStyle) ? savedPreferences.visualizerStyle : 'bars';
     const needsVisualizerGtaThemeMigration = savedPreferences.visualizerGtaThemeVersion !== VISUALIZER_GTA_THEME_VERSION;
     const legacyHolidayPaletteSelected = savedPreferences.visualizerPalette === 'holiday2027' || savedPreferences.spectrogramPalette === 'holiday2027';
@@ -9769,7 +10019,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     spectrogramPaletteMode = needsVisualizerGtaThemeMigration && storedSpectrogramPalette === 'neon' ? 'gta' : storedSpectrogramPalette;
     spectrogramDuration = SPECTROGRAM_DURATIONS.includes(savedPreferences.spectrogramDuration) ? savedPreferences.spectrogramDuration : 4;
     visualizerAnimationEnabled = savedPreferences.visualizerAnimationEnabled !== false;
-    deviceTuningMode = ['auto', 'headphones', 'speakers', 'neutral', 'custom'].includes(savedPreferences.deviceTuningMode) ? savedPreferences.deviceTuningMode : 'auto';
+    deviceTuningMode = needsAutoAudioDefaultsMigration ? 'auto' : (['auto', 'headphones', 'speakers', 'neutral', 'custom'].includes(savedPreferences.deviceTuningMode) ? savedPreferences.deviceTuningMode : 'auto');
     deviceTuningProfile = ['neutral', 'headphones', 'speakers', 'custom'].includes(savedPreferences.deviceTuningProfile) ? savedPreferences.deviceTuningProfile : 'neutral';
     deviceCalibrationProfile = VCPDeviceCalibration.normalizeProfile(savedPreferences.deviceCalibrationProfile);
     bassToneMode = VCPProAudioVoicing.isBassMode(savedPreferences.bassToneMode) ? savedPreferences.bassToneMode : 'balanced';
@@ -9781,7 +10031,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     voiceDeEsserEnabled = typeof savedPreferences.voiceDeEsserEnabled === 'boolean' ? savedPreferences.voiceDeEsserEnabled : true;
     voiceCompressionEnabled = typeof savedPreferences.voiceCompressionEnabled === 'boolean' ? savedPreferences.voiceCompressionEnabled : true;
     voiceDetectorEnabled = typeof savedPreferences.voiceDetectorEnabled === 'boolean' ? savedPreferences.voiceDetectorEnabled : true;
-    voiceDynamicsMode = savedPreferences.voiceDynamicsMode === 'manual' ? 'manual' : 'auto';
+    voiceDynamicsMode = needsAutoAudioDefaultsMigration ? 'auto' : (savedPreferences.voiceDynamicsMode === 'manual' ? 'manual' : 'auto');
     voiceDeEsserAmount = Number.isInteger(savedPreferences.voiceDeEsserAmount) && savedPreferences.voiceDeEsserAmount >= 0 && savedPreferences.voiceDeEsserAmount <= 100
       ? (voiceDynamicsMigrationNeeded && hasLegacyFactoryDynamics ? 50 : savedPreferences.voiceDeEsserAmount) : 50;
     voiceCompressionAmount = Number.isInteger(savedPreferences.voiceCompressionAmount) && savedPreferences.voiceCompressionAmount >= 0 && savedPreferences.voiceCompressionAmount <= 100
@@ -9814,11 +10064,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     showMediaControls = savedPreferences.showMediaControls !== false;
     mediaControlsExpanded = savedPreferences.mediaControlsExpanded !== false;
     graphicEqEnabled = savedPreferences.graphicEqEnabled !== false;
-    graphicEqAuto = typeof savedPreferences.graphicEqAuto === 'boolean' ? savedPreferences.graphicEqAuto : true;
+    graphicEqAuto = needsAutoAudioDefaultsMigration ? true : (typeof savedPreferences.graphicEqAuto === 'boolean' ? savedPreferences.graphicEqAuto : true);
     graphicEqBands = Array.isArray(savedPreferences.graphicEqBands) && savedPreferences.graphicEqBands.length === 5 && savedPreferences.graphicEqBands.every((value) => Number.isInteger(value) && value >= -12 && value <= 12)
       ? [...savedPreferences.graphicEqBands] : [0, 0, 0, 0, 0];
     parametricEqEnabled = savedPreferences.parametricEqEnabled !== false;
-    parametricEqAuto = savedPreferences.parametricEqAuto !== false;
+    parametricEqAuto = needsAutoAudioDefaultsMigration ? true : savedPreferences.parametricEqAuto !== false;
     parametricEqMode = VCPParametricEq.isValidMode(savedPreferences.parametricEqMode) ? savedPreferences.parametricEqMode : '20';
     parametricEqBands = VCPParametricEq.normalizeBands(savedPreferences.parametricEqBands);
     parametricEqPreampDb = Number.isFinite(savedPreferences.parametricEqPreampDb) ? Math.max(-12, Math.min(6, Math.round(savedPreferences.parametricEqPreampDb * 2) / 2)) : 0;
@@ -9914,7 +10164,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (typeof savedPreferences.rgbGlow !== 'boolean') newDefaultPreferences.rgbGlow = true;
     if (typeof savedPreferences.screenshotToolsEnabled !== 'boolean') newDefaultPreferences.screenshotToolsEnabled = false;
     if (typeof savedPreferences.energySavingEnabled !== 'boolean') newDefaultPreferences.energySavingEnabled = true;
-    if (typeof savedPreferences.gtaPaletteGalleryExpanded !== 'boolean') newDefaultPreferences.gtaPaletteGalleryExpanded = true;
+    if (typeof savedPreferences.gtaPaletteGalleryExpanded !== 'boolean') newDefaultPreferences.gtaPaletteGalleryExpanded = false;
     if (typeof savedPreferences.quickSettingsExpanded !== 'boolean') newDefaultPreferences.quickSettingsExpanded = false;
     if (typeof savedPreferences.mainDashboardExpanded !== 'boolean') newDefaultPreferences.mainDashboardExpanded = true;
     if (typeof savedPreferences.showMediaControls !== 'boolean') newDefaultPreferences.showMediaControls = true;
@@ -9962,8 +10212,93 @@ document.addEventListener('DOMContentLoaded', async () => {
       Math.round(storedProcessedOutputBoostDb * 2) === storedProcessedOutputBoostDb * 2;
     processedOutputBoostDb = validProcessedOutputBoostDb ? storedProcessedOutputBoostDb : DEFAULT_PROCESSED_OUTPUT_BOOST_DB;
     if (!validProcessedOutputBoostDb) newDefaultPreferences.processedOutputBoostDb = processedOutputBoostDb;
-    processedOutputBoostMode = savedPreferences.processedOutputBoostMode === 'auto' ? 'auto' : 'manual';
+    processedOutputBoostMode = needsAutoAudioDefaultsMigration ? 'auto' : (savedPreferences.processedOutputBoostMode === 'manual' ? 'manual' : 'auto');
     if (!['auto', 'manual'].includes(savedPreferences.processedOutputBoostMode)) newDefaultPreferences.processedOutputBoostMode = processedOutputBoostMode;
+
+    if (needsAutoAudioDefaultsMigration) {
+      // Respect the user's request for automatic tuning across the general settings.
+      // Manual remains available as an explicit choice after this one-time migration.
+      const normalizedModes = VCPManualAutoControls.normalize(advancedControlModes);
+      advancedControlModes = VCPManualAutoControls.normalize({
+        ...normalizedModes,
+        compressorMode: 'auto',
+        peakLimiterMode: 'auto',
+        deviceCalibrationMode: 'auto',
+        spatialEffectsMode: 'auto',
+        spatialEffectsModeCustomized: true,
+        loudnessNormalizationMode: 'auto'
+      });
+      graphicEqAuto = true;
+      parametricEqAuto = true;
+      voiceDynamicsMode = 'auto';
+      deviceTuningMode = 'auto';
+      deviceTuningProfile = VCPAudioDeviceProfiles.classifyOutputLabel(audioOutputDevice.label);
+      processedOutputBoostMode = 'auto';
+      gtaPaletteGalleryExpanded = false;
+      autoGenreBassManualOverride = false;
+      autoGenreVoiceManualOverride = false;
+
+      // Convert remembered per-output modes to AUTO while retaining device labels,
+      // calibration data and strength values for a future explicit Manual selection.
+      audioDeviceProfiles = VCPAudioDeviceProfiles.normalizeProfileStore(Object.fromEntries(
+        Object.entries(audioDeviceProfiles).map(([deviceId, profile]) => [deviceId, {
+          ...profile,
+          mode: 'auto',
+          profile: VCPAudioDeviceProfiles.classifyOutputLabel(profile.label)
+        }])
+      ), 16);
+
+      // New and existing per-track profiles should not silently switch the global
+      // controls back to Manual when a profile is recalled. Preserve their numeric
+      // curves and strengths so Manual can still be selected later.
+      trackProfileStore = VCPTrackProfiles.normalizeStore(trackProfileStore.map((entry) => ({
+        ...entry,
+        settings: {
+          ...entry.settings,
+          graphicEqAuto: true,
+          parametricEqAuto: true,
+          voiceDynamicsMode: 'auto',
+          processedOutputBoostMode: 'auto',
+          deviceTuningMode: 'auto',
+          bassBoostMode: 'auto',
+          voiceBoostMode: 'auto',
+          advancedControlModes: VCPManualAutoControls.normalize({
+            ...entry.settings.advancedControlModes,
+            compressorMode: 'auto',
+            peakLimiterMode: 'auto',
+            deviceCalibrationMode: 'auto',
+            spatialEffectsMode: 'auto',
+            spatialEffectsModeCustomized: true,
+            loudnessNormalizationMode: 'auto'
+          })
+        }
+      })));
+
+      Object.assign(newDefaultPreferences, {
+        autoAudioDefaultsVersion: AUTO_AUDIO_DEFAULTS_VERSION,
+        gtaPaletteGalleryExpanded: false,
+        graphicEqAuto: true,
+        parametricEqAuto: true,
+        voiceDynamicsMode: 'auto',
+        advancedControlModes,
+        deviceTuningMode: 'auto',
+        deviceTuningProfile,
+        audioDeviceProfiles,
+        processedOutputBoostMode: 'auto',
+        autoGenreBassManualOverride: false,
+        autoGenreVoiceManualOverride: false,
+        trackAudioProfiles: trackProfileStore
+      });
+      globalAudioSettings = {
+        ...globalAudioSettings,
+        voiceDynamicsMode: 'auto',
+        parametricEqAuto: true,
+        advancedControlModes: VCPManualAutoControls.normalize(advancedControlModes),
+        deviceTuningMode: 'auto'
+      };
+      updateTrackProfileCardUI();
+    }
+
     if (savedPreferences.showBoostModeValueLabels !== true) newDefaultPreferences.showBoostModeValueLabels = true;
     if (typeof savedPreferences.showBassBoostModeStatus !== 'boolean') newDefaultPreferences.showBassBoostModeStatus = true;
     if (typeof savedPreferences.showVoiceBoostModeStatus !== 'boolean') newDefaultPreferences.showVoiceBoostModeStatus = true;
@@ -9987,7 +10322,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       showBassBoostPanel = true;
       showVoiceBoostPanel = true;
       hideInactiveEffects = false;
-      visualizerAnimationEnabled = false;
+      visualizerAnimationEnabled = true;
       updateMainDashboardExpandedUI();
     }
     await loadTranslations(language);
@@ -10028,9 +10363,46 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateUiModeSelectorVisibilityUI();
   if (isShowcaseMode) {
     document.body.classList.add('showcase-page');
+    if (showcasePresetSelect) showcasePresetSelect.value = showcasePreset;
+    // Showcase-only visibility overrides: do not write these temporary values to storage.
+    // A GitHub capture must remain complete even when the user normally collapses the dashboard.
+    mainDashboardExpanded = true;
+    updateMainDashboardExpandedUI();
+    if (showcasePreset === 'github-quick-settings') {
+      showQuickSettings = true;
+      quickSettingsExpanded = true;
+      updateQuickSettingsVisibilityUI();
+    }
+    if (showcasePreset === 'github-graphic-eq') {
+      showMediaControls = true;
+      mediaControlsExpanded = true;
+      graphicEqExpanded = true;
+      updateMediaControlsVisibilityUI();
+      updateGraphicEqUI();
+    }
+    if (showcasePreset === 'github-monitoring') {
+      showFrequencyVisualizer = true;
+      showSpectrogram = true;
+      updateVisualizerSettingsUI();
+    }
+    if (showcasePreset === 'github-spectrogram') {
+      showFrequencyVisualizer = false;
+      showSpectrogram = true;
+      spectrogramInViewport = true;
+      updateVisualizerSettingsUI({ redraw: false });
+      resizeSpectrogramCanvas();
+      // The dedicated showcase captures the real panel and needs it in the
+      // viewport so IntersectionObserver does not pause offscreen FFT sampling.
+      spectrogramPanel?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+    }
+    startShowcasePreviewAnimations();
     if (showcaseToolbar) showcaseToolbar.hidden = false;
     const previewRibbon = document.getElementById('showcasePreviewRibbon');
     if (previewRibbon) previewRibbon.hidden = false;
+    if (showcasePreset === 'github-spectrogram') {
+      const previewDescription = previewRibbon?.querySelector('[data-i18n="showcasePreviewDescription"]');
+      if (previewDescription) previewDescription.textContent = t('showcaseSpectrogramLiveDescription');
+    }
     // The DEMO chip is shown only when the visualizer is using synthetic preview data.
     if (showcaseSettingsBtn) showcaseSettingsBtn.hidden = false;
     if (showcaseMainBtn) showcaseMainBtn.hidden = true;
@@ -10038,6 +10410,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (isSettingsShowcaseMode) {
     document.documentElement.classList.add('settings-showcase-page');
+    if (showcasePresetSelect) showcasePresetSelect.value = showcasePreset;
+    startShowcaseAbWaveformDemo();
     document.body.classList.add('showcase-page', 'settings-showcase-page');
     if (showcaseToolbar) showcaseToolbar.hidden = false;
     if (showcaseToolbarTitle) showcaseToolbarTitle.textContent = t('settingsShowcaseToolbarTitle');
@@ -10238,15 +10612,29 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const pageParams = new URLSearchParams(window.location.search);
     const isExpandedWindow = pageParams.get('expanded') === '1';
+    const isPresentationWindow = isShowcaseMode || isSettingsShowcaseMode;
     let tab = null;
-    if (isExpandedWindow) {
+    if (isPresentationWindow) {
+      const requestedSourceTabId = Number(pageParams.get('sourceTabId'));
+      if (Number.isInteger(requestedSourceTabId) && requestedSourceTabId > 0) {
+        tab = await chrome.tabs.get(requestedSourceTabId).catch(() => null);
+      }
+      // Backward compatibility for an already-open showcase URL without sourceTabId:
+      // resolve the actual captured player tab instead of treating the showcase tab as audio source.
+      if (!tab) {
+        const existingCapture = await chrome.runtime.sendMessage({ type: 'GET_CAPTURE_STATUS' }).catch(() => null);
+        if (existingCapture?.active === true && Number.isInteger(existingCapture.tabId)) {
+          tab = await chrome.tabs.get(existingCapture.tabId).catch(() => null);
+        }
+      }
+    }
+    if (!tab && isExpandedWindow) {
       const requestedTabId = Number(pageParams.get('targetTabId'));
       if (Number.isInteger(requestedTabId) && requestedTabId > 0) {
         tab = await chrome.tabs.get(requestedTabId).catch(() => null);
       }
-    } else {
-      [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     }
+    if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
     if (!tab || !Number.isInteger(tab.id)) {
       captureIndicatorError = true;
@@ -10270,6 +10658,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     currentTabIsSpotifyWebPlayer = currentTabPlatform === 'spotify';
     currentTabIsYouTubeVideo = currentTabPlatform === 'youtube' && isYouTubeVideoUrl(currentTabUrl);
     currentTabSupportsCapture = Boolean(currentTabPlatform);
+    if (currentTabIsYouTubeVideo) {
+      // Opening the popup seeds the current video using the temporary activeTab grant.
+      // This records an already-open first video before the user moves to the next one.
+      void chrome.runtime.sendMessage({ type: 'SEED_YOUTUBE_WATCH_HISTORY', tabId: currentTabId }).catch(() => {});
+    }
     updateMediaTransportAvailability();
     if (isExpandedWindow && (!tab.active || !currentTabSupportsCapture)) {
       captureIndicatorError = true;
@@ -10352,18 +10745,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     setAudioControlsReady(currentTabHasCapture());
     updateAdvancedAudioToolsCaptureState(currentTabHasCapture());
     void runAdvancedAudioDiagnostics(true);
-    if (isShowcaseMode && !spectrumState.captureActive) {
-      globalThis.VCPShowcaseTools?.drawDemoVisualizations(document);
+    if (isShowcaseMode && !spectrumState.captureActive && showcasePreset !== 'github-spectrogram') {
+      globalThis.VCPShowcaseTools?.drawDemoFrequencyVisualizer(document);
       const demoBadge = document.getElementById('showcaseDemoBadge');
       if (demoBadge) demoBadge.hidden = false;
       const liveText = document.getElementById('visualizerLiveText');
       if (liveText) liveText.textContent = t('showcaseDemoBadge');
       const live = document.getElementById('visualizerLive');
       if (live) live.classList.add('is-demo');
-      const spectrogramLiveText = document.getElementById('spectrogramLiveText');
-      if (spectrogramLiveText) spectrogramLiveText.textContent = t('showcaseDemoBadge');
-      const spectrogramLive = document.getElementById('spectrogramLive');
-      if (spectrogramLive) spectrogramLive.classList.add('is-demo');
     }
   }
 });
@@ -10397,12 +10786,14 @@ muteButton.addEventListener('click', () => {
 // EN: Changes Bass Boost power without changing the AUTO/MANUAL mode.
 // RU: Меняет включение Bass Boost, не меняя режим AUTO/РУЧНОЙ.
 // UK: Змінює ввімкнення Bass Boost, не змінюючи режим AUTO/РУЧНИЙ.
-function setBassBoostEnabledFromControl(enabled) {
+async function setBassBoostEnabledFromControl(enabled) {
   // Power is independent of AUTO/MANUAL; preserve the selected source of EQ values.
   bassBoostEnabled = enabled === true;
   updateBassUI();
-  markAudioPresetCustom();
-  sendVolume(Number.parseInt(slider.value, 10));
+  await markAudioPresetCustom();
+  // Await the same persistence/runtime path as the other quick switches so the
+  // next queued click cannot overtake this audio-state update.
+  await sendVolume(Number.parseInt(slider.value, 10));
 }
 
 bassBoostToggle.addEventListener('change', (event) => {
@@ -10455,12 +10846,12 @@ bassBoostSlider.addEventListener('change', () => {
 // EN: Changes Voice Boost power without changing the AUTO/MANUAL mode.
 // RU: Меняет включение Voice Boost, не меняя режим AUTO/РУЧНОЙ.
 // UK: Змінює ввімкнення Voice Boost, не змінюючи режим AUTO/РУЧНИЙ.
-function setVoiceBoostEnabledFromControl(enabled) {
+async function setVoiceBoostEnabledFromControl(enabled) {
   // Power is independent of AUTO/MANUAL; preserve the selected source of EQ values.
   voiceBoostEnabled = enabled === true;
   updateVoiceUI();
-  markAudioPresetCustom();
-  sendVolume(Number.parseInt(slider.value, 10));
+  await markAudioPresetCustom();
+  await sendVolume(Number.parseInt(slider.value, 10));
 }
 
 voiceBoostToggle.addEventListener('change', (event) => {
@@ -10821,10 +11212,16 @@ function isAnyVisualizerInViewport() {
   return (showFrequencyVisualizer && frequencyVisualizerInViewport) || (showSpectrogram && spectrogramInViewport);
 }
 function shouldSampleSpectrum() {
-  return !document.hidden && isAnyVisualizerInViewport() && Boolean(settingsPanel?.hidden) && VCPUiModes.shouldSampleSpectrum(uiMode, {
+  if (document.hidden || !Boolean(settingsPanel?.hidden)) return false;
+  // The EQ measurement cards live inside graphicEqPanel, not inside either canvas.
+  // Do not gate them on the visualizer/spectrogram viewport: those panels can be
+  // disabled or scrolled out of view while the EQ and RMS/Peak meters stay visible.
+  const frequencyVisible = showFrequencyVisualizer && frequencyVisualizerInViewport;
+  const spectrogramVisible = showSpectrogram && spectrogramInViewport;
+  return VCPUiModes.shouldSampleSpectrum(uiMode, {
     visualizerAnimationEnabled,
-    showFrequencyVisualizer,
-    showSpectrogram,
+    showFrequencyVisualizer: frequencyVisible,
+    showSpectrogram: spectrogramVisible,
     showMediaControls,
     mediaControlsExpanded,
     graphicEqExpanded,
@@ -10835,7 +11232,9 @@ function shouldSampleSpectrum() {
 // Keep offscreen spectrum sampling alive only while this popup is actually open.
 // A heartbeat timeout in offscreen.js covers cases where pagehide is not delivered.
 const visualizerHeartbeatTimer = window.setInterval(() => {
-  if (spectrumState.captureActive && shouldSampleSpectrum()) {
+  // The capture may be active before its first spectrum packet arrives. Use the
+  // authoritative tab/capture state so an opened EQ can start sampling from idle.
+  if (currentTabHasCapture() && shouldSampleSpectrum()) {
     chrome.runtime.sendMessage({ type: 'VISUALIZER_HEARTBEAT' }).catch(() => {});
   }
   if (abWaveformSamplingEnabled && currentTabHasCapture() && !document.hidden) {
@@ -10859,7 +11258,11 @@ function shouldRenderFrequencySpectrum() {
 async function syncSpectrumSampling() {
   const shouldEnable = shouldSampleSpectrum();
   if (!shouldEnable) stopSpectrumRendering();
-  if (spectrumState.captureActive) {
+  // Do not gate the first VISUALIZER_CONTROL command on spectrumState.captureActive:
+  // that flag is populated by SPECTRUM_DATA, which cannot arrive until sampling starts.
+  // This avoids a deadlock when capture starts with the EQ panel collapsed and the
+  // user expands it later.
+  if (currentTabHasCapture()) {
     let result;
     try {
       result = await chrome.runtime.sendMessage({ type: 'VISUALIZER_CONTROL', enabled: shouldEnable });
@@ -11139,10 +11542,10 @@ rgbGlowToggle.addEventListener('change', (event) => setRgbGlow(event.target.chec
 if (showUiModeSelectorToggle) showUiModeSelectorToggle.addEventListener('change', (event) => { void setShowUiModeSelector(event.target.checked); });
 if (uiModeSelectorDisclosure) uiModeSelectorDisclosure.addEventListener('click', () => { void setUiModeSelectorExpanded(!uiModeSelectorExpanded); });
 if (showScrollbarToggle) showScrollbarToggle.addEventListener('change', (event) => { void setShowScrollbar(event.target.checked); });
-if (quickRgbGlowToggle) quickRgbGlowToggle.addEventListener('change', (event) => { void setRgbGlow(event.target.checked); });
-if (quickBassBoostToggle) quickBassBoostToggle.addEventListener('change', (event) => setBassBoostEnabledFromControl(event.target.checked));
-if (quickVoiceBoostToggle) quickVoiceBoostToggle.addEventListener('change', (event) => setVoiceBoostEnabledFromControl(event.target.checked));
-if (quickAutoGenreToggle) quickAutoGenreToggle.addEventListener('change', (event) => { void setAutoGenreEnabled(event.target.checked); });
+bindQuickSettingToggle(quickRgbGlowToggle, setRgbGlow);
+bindQuickSettingToggle(quickBassBoostToggle, setBassBoostEnabledFromControl);
+bindQuickSettingToggle(quickVoiceBoostToggle, setVoiceBoostEnabledFromControl);
+bindQuickSettingToggle(quickAutoGenreToggle, setAutoGenreEnabled);
 bindServiceProfileControls();
 const modeSelectBindings = [
   [compressorModeSelect, 'compressorMode'],
@@ -11184,7 +11587,7 @@ advancedRangeBindings.forEach(([control, key]) => {
   control.addEventListener('change', () => { void setAdvancedControlModesPatch({ [key]: Number(control.value) }); });
 });
 compressorToggle.addEventListener('change', (event) => { void setCompressorPreferences(event.target.checked, compressorStrength); });
-if (quickCompressorToggle) quickCompressorToggle.addEventListener('change', (event) => { void setCompressorPreferences(event.target.checked, compressorStrength); });
+bindQuickSettingToggle(quickCompressorToggle, (enabled) => setCompressorPreferences(enabled, compressorStrength));
 if (compressorStrengthSlider) {
   compressorStrengthSlider.addEventListener('input', () => {
     compressorStrengthValue.textContent = `${compressorStrengthSlider.value}%`;
@@ -11201,7 +11604,7 @@ if (parametricEqPreampSlider) {
   });
   parametricEqPreampSlider.addEventListener('change', () => { void setParametricEqPreampDb(parametricEqPreampSlider.value); });
 }
-if (quickPeakLimiterToggle) quickPeakLimiterToggle.addEventListener('change', (event) => { void setPeakLimiterEnabled(event.target.checked); });
+bindQuickSettingToggle(quickPeakLimiterToggle, setPeakLimiterEnabled);
 showClippingWarningToggle.addEventListener('change', (event) => { void setShowClippingWarning(event.target.checked); });
 if (showLimiterOffWarningToggle) showLimiterOffWarningToggle.addEventListener('change', (event) => { void setShowLimiterOffWarning(event.target.checked); });
 if (hideInactiveEffectsToggle) hideInactiveEffectsToggle.addEventListener('change', (event) => { void setHideInactiveEffects(event.target.checked); });
@@ -11210,6 +11613,18 @@ showCaptureStatusIndicatorToggle.addEventListener('change', (event) => { void se
 if (screenshotToolsEnabledToggle) screenshotToolsEnabledToggle.addEventListener('change', (event) => { void setScreenshotToolsEnabled(event.target.checked); });
 showQuickSettingsToggle.addEventListener('change', (event) => { void setShowQuickSettings(event.target.checked); });
 if (quickSettingsExpandToggle) quickSettingsExpandToggle.addEventListener('click', () => { void setQuickSettingsExpanded(!quickSettingsExpanded); });
+if (quickSettingsGrid) {
+  quickSettingsGrid.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('.quick-setting-toggle, button, input, select, a')) return;
+    const card = target.closest('.quick-setting-card');
+    if (!card || !quickSettingsGrid.contains(card)) return;
+    const control = card.querySelector('.quick-setting-toggle input[type="checkbox"]');
+    if (!control || control.disabled) return;
+    event.preventDefault();
+    control.click();
+  });
+}
 if (mainDashboardExpandToggle) mainDashboardExpandToggle.addEventListener('click', () => { void setMainDashboardExpanded(!mainDashboardExpanded); });
 if (showMediaControlsToggle) showMediaControlsToggle.addEventListener('change', (event) => { void setShowMediaControls(event.target.checked); });
 if (mediaControlsExpandToggle) mediaControlsExpandToggle.addEventListener('click', () => { void setMediaControlsExpanded(!mediaControlsExpanded); });
@@ -11237,6 +11652,7 @@ const mediaPreviousBtn = document.getElementById('mediaPreviousBtn');
 const mediaNextBtn = document.getElementById('mediaNextBtn');
 const mediaSeekBackBtn = document.getElementById('mediaSeekBackBtn');
 const mediaSeekForwardBtn = document.getElementById('mediaSeekForwardBtn');
+// The existing Previous button opens the prior watched YouTube video.
 if (mediaPreviousBtn) mediaPreviousBtn.addEventListener('click', () => { void runMediaControl('previous'); });
 if (mediaSeekBackBtn) mediaSeekBackBtn.addEventListener('click', () => { void runMediaControl('seekBackward'); });
 if (mediaSeekBar) {
@@ -11271,7 +11687,7 @@ const mediaSeekDisplayTimer = window.setInterval(() => {
   if (shouldPollMediaPlaybackState() && lastMediaTimeline && !mediaSeekDragging) {
     updateMediaSeekBar(null);
   }
-}, vcpLowEndDevice ? 400 : 250);
+}, vcpLowEndDevice ? 650 : 500);
 autoGenreEnabledToggle.addEventListener('change', (event) => { void setAutoGenreEnabled(event.target.checked); });
 if (deviceTuningModeSelect) deviceTuningModeSelect.addEventListener('change', (event) => { void setDeviceTuningMode(event.target.value); });
 if (deviceTuningHeadphonesBtn) deviceTuningHeadphonesBtn.addEventListener('click', () => { void setDeviceTuningMode('headphones'); });
@@ -11316,7 +11732,7 @@ if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener ===
   });
 }
 nightModeToggle.addEventListener('change', (event) => { void setNightModeEnabled(event.target.checked); });
-if (quickNightModeToggle) quickNightModeToggle.addEventListener('change', (event) => { void setNightModeEnabled(event.target.checked); });
+bindQuickSettingToggle(quickNightModeToggle, setNightModeEnabled);
 if (visualizerEffectPrev) visualizerEffectPrev.addEventListener('click', () => { void cycleVisualizerEffect(-1); });
 if (visualizerEffectNext) visualizerEffectNext.addEventListener('click', () => { void cycleVisualizerEffect(1); });
 if (spectrogramEffectPrev) spectrogramEffectPrev.addEventListener('click', () => { void cycleSpectrogramEffect(-1); });
@@ -11518,60 +11934,221 @@ expandWindowBtn?.addEventListener('click', () => { void openExpandedAppWindow();
 
 // Full-panel presentation is opened in a normal extension tab so the layout can grow
 // beyond the Chrome action-popup height. Its temporary UI overrides are never persisted.
-async function openShowcaseMode() {
+function isSettingsCapturePreset(preset) {
+  return ['github-settings', 'github-ab-oscilloscope', 'github-audio-tools'].includes(preset);
+}
+
+async function resolveShowcaseSourceTabId() {
+  // Prefer the tab that actually owns the live tabCapture stream. The active
+  // browser tab may be a different supported player and must not steal the
+  // showcase's spectrum source.
+  const status = await chrome.runtime.sendMessage({ type: 'GET_CAPTURE_STATUS' }).catch(() => null);
+  if (status?.active === true && Number.isInteger(status.tabId)) {
+    const capturedTab = await chrome.tabs.get(status.tabId).catch(() => null);
+    if (capturedTab && getSupportedPlatformForUrl(capturedTab.url)) return capturedTab.id;
+  }
+  if (Number.isInteger(currentTabId) && currentTabSupportsCapture) return currentTabId;
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+  if (activeTab && Number.isInteger(activeTab.id) && getSupportedPlatformForUrl(activeTab.url)) return activeTab.id;
+  return null;
+}
+
+async function navigateToShowcasePreset(preset) {
+  const allowedPresets = new Set([
+    'github-main', 'github-settings', 'github-ab-oscilloscope', 'github-audio-tools',
+    'github-graphic-eq', 'github-quick-settings', 'github-monitoring', 'github-spectrogram'
+  ]);
+  if (!allowedPresets.has(preset)) return;
+  const settingsMode = isSettingsCapturePreset(preset);
+  const modeParam = settingsMode ? 'settingsShowcase=1' : 'showcase=1';
+  const params = new URLSearchParams(window.location.search);
+  const sourceTabId = Number(params.get('sourceTabId')) || (currentTabSupportsCapture ? currentTabId : null);
+  const sourcePart = Number.isInteger(sourceTabId) && sourceTabId > 0 ? `&sourceTabId=${encodeURIComponent(sourceTabId)}` : '';
+  const url = `${chrome.runtime.getURL('popup.html')}?${modeParam}&preset=${encodeURIComponent(preset)}${sourcePart}`;
+  preserveVisualizerSamplingOnPageHide = currentTabHasCapture() && Number.isInteger(sourceTabId) && capturedTabId === sourceTabId;
+  if (preserveVisualizerSamplingOnPageHide) {
+    await chrome.runtime.sendMessage({ type: 'VISUALIZER_HANDOFF' }).catch(() => null);
+  }
+  window.location.href = url;
+}
+
+async function openShowcaseMode(preset = 'github-main') {
   try {
-    const url = `${chrome.runtime.getURL('popup.html')}?showcase=1`;
+    const sourceTabId = await resolveShowcaseSourceTabId();
+    const sourcePart = Number.isInteger(sourceTabId) ? `&sourceTabId=${encodeURIComponent(sourceTabId)}` : '';
+    const url = `${chrome.runtime.getURL('popup.html')}?showcase=1&preset=${encodeURIComponent(preset)}${sourcePart}`;
+    preserveVisualizerSamplingOnPageHide = Number.isInteger(sourceTabId) && extensionCaptureActive && capturedTabId === sourceTabId;
+    if (preserveVisualizerSamplingOnPageHide) {
+      await chrome.runtime.sendMessage({ type: 'VISUALIZER_HANDOFF' }).catch(() => null);
+    }
     await chrome.tabs.create({ url, active: true });
   } catch (error) {
+    preserveVisualizerSamplingOnPageHide = false;
     console.warn('Could not open showcase mode:', error?.message || error);
     showStatus(t('showcaseOpenError'), true);
   }
 }
 
-async function openSettingsShowcaseMode() {
+async function openSettingsShowcaseMode(preset = 'github-settings') {
   try {
-    const url = `${chrome.runtime.getURL('popup.html')}?settingsShowcase=1`;
+    const sourceTabId = await resolveShowcaseSourceTabId();
+    const sourcePart = Number.isInteger(sourceTabId) ? `&sourceTabId=${encodeURIComponent(sourceTabId)}` : '';
+    const url = `${chrome.runtime.getURL('popup.html')}?settingsShowcase=1&preset=${encodeURIComponent(preset)}${sourcePart}`;
+    preserveVisualizerSamplingOnPageHide = Number.isInteger(sourceTabId) && extensionCaptureActive && capturedTabId === sourceTabId;
+    if (preserveVisualizerSamplingOnPageHide) {
+      await chrome.runtime.sendMessage({ type: 'VISUALIZER_HANDOFF' }).catch(() => null);
+    }
     await chrome.tabs.create({ url, active: true });
   } catch (error) {
+    preserveVisualizerSamplingOnPageHide = false;
     console.warn('Could not open settings showcase mode:', error?.message || error);
     showStatus(t('showcaseOpenError'), true);
   }
 }
 
 async function openMainShowcaseFromSettings() {
-  try {
-    const url = `${chrome.runtime.getURL('popup.html')}?showcase=1`;
-    await chrome.tabs.create({ url, active: true });
-  } catch (error) {
-    console.warn('Could not open main showcase mode:', error?.message || error);
-    showStatus(t('showcaseOpenError'), true);
+  await openShowcaseMode('github-main');
+}
+
+function getShowcaseCaptureConfig(preset) {
+  const configs = {
+    'github-main': { selector: '.app', file: 'github-main-dashboard', titleKey: null, subtitleKey: null, branding: false },
+    'github-settings': { selector: '#settingsPanel', file: 'github-settings', titleKey: 'settingsShowcaseToolbarTitle', subtitleKey: 'settingsShowcaseToolbarHint', branding: true },
+    'github-ab-oscilloscope': { selector: '.ab-waveform-panel', file: 'github-ab-oscilloscope', titleKey: 'abWaveformTitle', subtitleKey: 'abWaveformDescription', branding: true },
+    'github-audio-tools': { selector: '#settingsCategoryAdvancedTools', file: 'github-audio-tools', titleKey: 'audioToolsTitle', subtitleKey: 'audioToolsDescription', branding: true },
+    'github-graphic-eq': { selector: '#graphicEqPanel', file: 'github-graphic-equalizer', titleKey: 'mediaEqualizerTitle', subtitleKey: 'mediaEqualizerHint', branding: true },
+    'github-quick-settings': { selector: '#quickSettingsPanel', file: 'github-quick-settings', titleKey: 'quickSettingsTitle', subtitleKey: 'quickSettingsDescription', branding: true },
+    'github-monitoring': { selector: '.main-monitoring-section', file: 'github-audio-monitoring', titleKey: 'monitoringSection', subtitleKey: 'visualizerSubtitle', branding: true },
+    'github-spectrogram': { selector: '.spectrogram-panel', file: 'github-spectrogram', titleKey: 'spectrogramTitle', subtitleKey: 'spectrogramSubtitle', branding: true }
+  };
+  return configs[preset] || configs[isSettingsShowcaseMode ? 'github-settings' : 'github-main'];
+}
+
+function updateShowcaseCaptureFormatUI() {
+  if (!showcaseCaptureBtn) return;
+  const isGif = showcaseCaptureFormatSelect?.value === 'gif';
+  showcaseCaptureBtn.textContent = t(isGif ? 'showcaseCaptureGifButton' : (isSettingsShowcaseMode ? 'showcaseSettingsCaptureButton' : 'showcaseCaptureButton'));
+}
+
+async function waitForRenderedSpectrogramRevision(afterRevision, timeoutMs) {
+  const deadline = performance.now() + Math.max(300, Math.min(4000, Number(timeoutMs) || 1200));
+  while (spectrogramState.renderedRevision <= afterRevision && performance.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
   }
+  return spectrogramState.renderedRevision > afterRevision;
+}
+
+function isLiveSpectrogramAvailable() {
+  const freshnessMs = Math.max(1500, getEnergySavingSampleIntervalMs() * 6);
+  const recentHistory = spectrogramState.history.slice(0, 6);
+  const containsLiveEnergy = recentHistory.some((frame) =>
+    Array.isArray(frame) && frame.some((value) => Number.isFinite(value) && value > 0.001)
+  );
+  return currentTabHasCapture() && spectrumState.captureActive === true && spectrumState.hasSignal === true &&
+    containsLiveEnergy && spectrogramState.frameRevision > 0 &&
+    spectrogramState.lastFrameAt > 0 && performance.now() - spectrogramState.lastFrameAt <= freshnessMs;
+}
+
+async function waitForLiveSpectrogram(timeoutMs = 6500) {
+  const deadline = performance.now() + Math.max(1000, Math.min(10000, Number(timeoutMs) || 6500));
+  while (performance.now() < deadline) {
+    const hasRenderedCurrentFrame = spectrogramState.renderedRevision >= spectrogramState.frameRevision;
+    if (isLiveSpectrogramAvailable() && hasRenderedCurrentFrame && spectrogramCanvas?.width > 1 && spectrogramCanvas?.height > 1) {
+      return true;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 40));
+  }
+  return false;
 }
 
 async function downloadShowcaseScreenshot() {
   if ((!isShowcaseMode && !isSettingsShowcaseMode) || !globalThis.VCPShowcaseTools || !showcaseCaptureBtn) return;
+  const preset = showcasePresetSelect?.value || showcasePreset;
+  const isSpectrogramPreset = preset === 'github-spectrogram';
+  const config = getShowcaseCaptureConfig(preset);
+  const root = document.querySelector(config.selector);
+  if (!root) {
+    if (showcaseCaptureStatus) showcaseCaptureStatus.textContent = t('showcaseCaptureError');
+    return;
+  }
+  const format = showcaseCaptureFormatSelect?.value === 'gif' ? 'gif' : 'png';
+  const date = new Date().toISOString().slice(0, 10);
+  const version = chrome.runtime.getManifest().version;
+  let lastCapturedSpectrogramRevision = spectrogramState.renderedRevision;
+
+  if (isSpectrogramPreset) {
+    if (!showSpectrogram || spectrogramPanel?.hidden) {
+      showSpectrogram = true;
+      updateVisualizerSettingsUI({ redraw: false });
+    }
+    spectrogramInViewport = true;
+    spectrogramPanel?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    resizeSpectrogramCanvas();
+    // Reclaim the real analyser explicitly after the popup-to-showcase handoff.
+    // Then wait for fresh FFT packets and the existing canvas renderer to commit them.
+    const samplingStarted = await syncSpectrumSampling();
+    const liveFrameReady = samplingStarted && await waitForLiveSpectrogram(7500);
+    if (!liveFrameReady) {
+      if (showcaseCaptureStatus) showcaseCaptureStatus.textContent = t('showcaseSpectrogramNoLiveData');
+      return;
+    }
+    lastCapturedSpectrogramRevision = spectrogramState.renderedRevision;
+  }
+
+  const refreshShowcaseFrame = async (frameIndex) => {
+    if (!isSpectrogramPreset || format !== 'gif' || frameIndex === 0) return;
+    const timeoutMs = Math.max(900, Math.min(2400, getEnergySavingSampleIntervalMs() * 8));
+    const hasNewLiveRender = await waitForRenderedSpectrogramRevision(lastCapturedSpectrogramRevision, timeoutMs);
+    if (!hasNewLiveRender || !isLiveSpectrogramAvailable()) {
+      const error = new Error('The live spectrogram stopped receiving new audio frames during GIF capture.');
+      error.code = 'NO_LIVE_SPECTROGRAM_DATA';
+      throw error;
+    }
+    lastCapturedSpectrogramRevision = spectrogramState.renderedRevision;
+  };
+  const captureOptions = {
+    filename: `volume-controller-pro-${version}-${config.file}-${date}`,
+    scale: format === 'gif' ? 1.4 : 2,
+    maxFramePixels: 3_500_000,
+    beforeFrame: refreshShowcaseFrame,
+    title: config.branding ? t(config.titleKey) : undefined,
+    subtitle: config.branding ? t(config.subtitleKey) : undefined,
+    version: config.branding ? version : undefined
+  };
   showcaseCaptureBtn.disabled = true;
   if (showcaseCaptureStatus) showcaseCaptureStatus.textContent = t('showcaseCaptureWorking');
   try {
-    const root = isSettingsShowcaseMode ? settingsPanel : document.querySelector('.app');
-    const date = new Date().toISOString().slice(0, 10);
-    const suffix = isSettingsShowcaseMode ? '-settings' : '';
-    const result = await globalThis.VCPShowcaseTools.captureElementToPng(root, {
-      filename: `volume-controller-pro-${chrome.runtime.getManifest().version}${suffix}-${date}`,
-      scale: 2
-    });
+    const result = format === 'gif'
+      ? await globalThis.VCPShowcaseTools.captureElementToGif(root, {
+        ...captureOptions,
+        frameCount: isSpectrogramPreset ? 16 : 20,
+        frameDelayMs: isSpectrogramPreset ? 120 : 100,
+        onProgress: (current, total) => {
+          if (showcaseCaptureStatus) showcaseCaptureStatus.textContent = t('showcaseCaptureGifProgress', { current, total });
+        }
+      })
+      : await globalThis.VCPShowcaseTools.captureElementToPng(root, captureOptions);
     if (showcaseCaptureStatus) {
       const warningText = result.warnings && result.warnings.length
         ? ` · ${t('showcaseCaptureWarnings', { count: result.warnings.length })} · ${t('showcaseCaptureWarningDetails')}`
         : '';
-      showcaseCaptureStatus.textContent = `${t('showcaseCaptureSuccess')} · ${result.width}×${result.height}${warningText}`;
-      if (result.warnings && result.warnings.length) console.warn('PNG export completed with asset warnings:', result.warnings);
+      const resultText = format === 'gif'
+        ? `${t('showcaseCaptureGifSuccess')} · ${result.frameCount} frames · ${result.width}×${result.height}`
+        : `${t('showcaseCaptureSuccess')} · ${result.width}×${result.height}`;
+      showcaseCaptureStatus.textContent = `${resultText}${warningText}`;
+      if (result.warnings && result.warnings.length) console.warn('Showcase capture completed with asset warnings:', result.warnings);
     }
   } catch (error) {
-    console.error('Full-panel screenshot failed:', error);
-    if (showcaseCaptureStatus) showcaseCaptureStatus.textContent = t('showcaseCaptureError');
+    console.error('Showcase screenshot failed:', error);
+    if (showcaseCaptureStatus) {
+      showcaseCaptureStatus.textContent = error?.code === 'NO_LIVE_SPECTROGRAM_DATA'
+        ? t('showcaseSpectrogramNoLiveData')
+        : t(format === 'gif' ? 'showcaseCaptureGifError' : 'showcaseCaptureError');
+    }
   } finally {
     showcaseCaptureBtn.disabled = false;
+    updateShowcaseCaptureFormatUI();
   }
 }
 
@@ -11605,6 +12182,11 @@ if (settingsShowcaseModeBtn) settingsShowcaseModeBtn.addEventListener('click', (
 if (showcaseSettingsBtn) showcaseSettingsBtn.addEventListener('click', () => { void openSettingsShowcaseMode(); });
 if (showcaseMainBtn) showcaseMainBtn.addEventListener('click', () => { void openMainShowcaseFromSettings(); });
 if (showcaseCaptureBtn) showcaseCaptureBtn.addEventListener('click', () => { void downloadShowcaseScreenshot(); });
+if (showcasePresetSelect) showcasePresetSelect.addEventListener('change', () => { void navigateToShowcasePreset(showcasePresetSelect.value); });
+if (showcaseCaptureFormatSelect) showcaseCaptureFormatSelect.addEventListener('change', updateShowcaseCaptureFormatUI);
+if (showcasePresetSelect) showcasePresetSelect.value = showcasePreset;
+if (showcaseCaptureFormatSelect) showcaseCaptureFormatSelect.value = showcasePreset === 'github-spectrogram' ? 'gif' : 'png';
+updateShowcaseCaptureFormatUI();
 if (showcaseExitBtn) showcaseExitBtn.addEventListener('click', () => {
   window.location.href = chrome.runtime.getURL('popup.html');
 });
@@ -11780,10 +12362,10 @@ function normalizeFeatureAudioSettings(raw) {
     voiceBoostEnabled: booleanOr('voiceBoostEnabled', true),
     voiceBoostDb: numberOr('voiceBoostDb', 1, 0, 8),
     graphicEqEnabled: booleanOr('graphicEqEnabled', true),
-    graphicEqAuto: booleanOr('graphicEqAuto', false),
+    graphicEqAuto: booleanOr('graphicEqAuto', true),
     graphicEqBands: graphicBands,
     parametricEqEnabled: booleanOr('parametricEqEnabled', true),
-    parametricEqAuto: booleanOr('parametricEqAuto', false),
+    parametricEqAuto: booleanOr('parametricEqAuto', true),
     parametricEqMode: raw.parametricEqMode === '10' ? '10' : '20',
     parametricEqBands: VCPParametricEq.normalizeBands(raw.parametricEqBands),
     parametricEqPreampDb: numberOr('parametricEqPreampDb', 0, -12, 6, false),
@@ -11803,8 +12385,8 @@ function normalizeFeatureAudioSettings(raw) {
     bassEnhancerAmount: numberOr('bassEnhancerAmount', 25, 0, 100),
     spatialEnabled: booleanOr('spatialEnabled', false),
     spatialAmount: numberOr('spatialAmount', 20, 0, 100),
-    autoGenreBassManualOverride: true,
-    autoGenreVoiceManualOverride: true
+    autoGenreBassManualOverride: booleanOr('autoGenreBassManualOverride', false),
+    autoGenreVoiceManualOverride: booleanOr('autoGenreVoiceManualOverride', false)
   };
   return settings;
 }
@@ -11821,7 +12403,8 @@ function getCurrentFeatureAudioSettings() {
     spatialEffectsMode: advancedControlModes.spatialEffectsMode,
     spatialEffectsModeCustomized: advancedControlModes.spatialEffectsModeCustomized, nightModeEnabled,
     stereoWidth, crossfeedEnabled, crossfeedAmount, bassEnhancerEnabled, bassEnhancerAmount,
-    spatialEnabled, spatialAmount
+    spatialEnabled, spatialAmount,
+    autoGenreBassManualOverride, autoGenreVoiceManualOverride
   });
 }
 
@@ -11907,7 +12490,7 @@ function normalizeProcessedOutputBoostDb(value) {
 }
 
 function normalizeProcessedOutputBoostMode(value) {
-  return value === 'auto' ? 'auto' : 'manual';
+  return value === 'manual' ? 'manual' : 'auto';
 }
 
 function updateProcessedOutputBoostUI() {

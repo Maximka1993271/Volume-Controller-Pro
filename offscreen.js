@@ -44,7 +44,7 @@ let abDryGain = null;
 let abLevelMatchGain = null;
 let abProcessedBoostGain = null;
 let processedOutputBoostDb = 0;
-let processedOutputBoostMode = 'manual';
+let processedOutputBoostMode = 'auto';
 let abProcessedAnalyserNode = null;
 let abProcessedAnalysisSinkGain = null;
 let abProcessedTimeDomainBuffer = null;
@@ -72,7 +72,7 @@ function getProcessedOutputBoostGain(value) {
 
 function setProcessedOutputBoost(value, mode = processedOutputBoostMode) {
   processedOutputBoostDb = normalizeProcessedOutputBoostDb(value);
-  processedOutputBoostMode = mode === 'auto' ? 'auto' : 'manual';
+  processedOutputBoostMode = mode === 'manual' ? 'manual' : 'auto';
   if (abProcessedBoostGain && audioContext && audioContext.state !== 'closed') {
     const effectiveBoostDb = processedOutputBoostMode === 'manual' ? processedOutputBoostDb : 0;
     abProcessedBoostGain.gain.setTargetAtTime(getProcessedOutputBoostGain(effectiveBoostDb), audioContext.currentTime, 0.08);
@@ -365,6 +365,7 @@ let captureStartedAt = 0;
 let lastProtectionSignature = '';
 let visualizerEnabled = false;
 let visualizerLastHeartbeatAt = 0;
+let visualizerHandoffUntil = 0;
 const VISUALIZER_HEARTBEAT_TIMEOUT_MS = 2600;
 let spectrumBandCount = 48;
 let currentStream = null;
@@ -1180,12 +1181,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message.type === 'VISUALIZER_HANDOFF') {
+    if (!visualizerEnabled || !currentStream || !analyserNode) {
+      sendResponse({ success: false, active: false });
+      return false;
+    }
+    const graceMs = Math.max(1000, Math.min(15000, Number(message.graceMs) || 12000));
+    visualizerHandoffUntil = Date.now() + graceMs;
+    sendResponse({ success: true, active: true, graceMs });
+    return false;
+  }
+
   if (message.type === 'VISUALIZER_CONTROL') {
     if (typeof message.enabled !== 'boolean') {
       sendResponse({ success: false, error: 'Invalid visualizer state.' });
       return false;
     }
     visualizerEnabled = message.enabled;
+    visualizerHandoffUntil = 0;
     visualizerLastHeartbeatAt = visualizerEnabled ? Date.now() : 0;
     if (visualizerEnabled) startSpectrumLoop();
     else stopSpectrumLoop();
@@ -1194,7 +1207,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'VISUALIZER_HEARTBEAT') {
-    if (visualizerEnabled && currentStream) visualizerLastHeartbeatAt = Date.now();
+    if (visualizerEnabled && currentStream) {
+      visualizerLastHeartbeatAt = Date.now();
+      visualizerHandoffUntil = 0;
+    }
     sendResponse({ success: true, active: visualizerEnabled && Boolean(currentStream) });
     return false;
   }
@@ -1320,6 +1336,7 @@ function stopCapture() {
   timeDomainBuffer = null;
   visualizerEnabled = false;
   visualizerLastHeartbeatAt = 0;
+  visualizerHandoffUntil = 0;
   [sourceNode, rumbleFilter, bassBoostFilter, bassContourFilter, bassEnhancerFilter, bassEnhancerShaper, bassEnhancerWetGain, bassEnhancerMixGain,
     stereoWidthSplitter, stereoWidthMerger, ...stereoWidthMatrixGains,
     crossfeedSplitter, crossfeedMerger, ...crossfeedDirectGains, ...crossfeedFilters, ...crossfeedDelays, ...crossfeedSendGains,
@@ -2463,7 +2480,7 @@ async function setupLoudnessMeter() {
         loudnessRange: Number.isFinite(data.loudnessRange) ? Math.max(0, Math.min(50, data.loudnessRange)) : null,
         truePeakDbtp: Number.isFinite(data.truePeakDbtp) ? Math.max(-100, Math.min(12, data.truePeakDbtp)) : null,
         truePeakHoldDbtp: Number.isFinite(data.truePeakHoldDbtp) ? Math.max(-100, Math.min(12, data.truePeakHoldDbtp)) : null,
-        measurementDurationSeconds: Number.isFinite(data.measurementDurationSeconds) ? Math.max(0, Math.min(600, data.measurementDurationSeconds)) : 0
+        measurementDurationSeconds: Number.isFinite(data.measurementDurationSeconds) ? Math.max(0, data.measurementDurationSeconds) : 0
       };
       applyLoudnessNormalization();
       publishLoudnessMetrics();
@@ -3770,13 +3787,33 @@ function stopAbWaveformLoop(notifyPopup = false) {
 // EN: Sample compact logarithmic bands only while visualization is enabled to limit messaging/CPU work.
 // RU: Считывает логарифмические полосы только при включённой визуализации, сокращая сообщения и нагрузку CPU.
 // UK: Зчитує логарифмічні смуги лише за ввімкненої візуалізації, зменшуючи кількість повідомлень і навантаження CPU.
+// EN/RU/UK: Calculate post-output RMS and sample peak from a reusable time-domain buffer.
+// These are measured after final limiter / Night Mode trims, at the delivered output point.
+function readTimeDomainDbLevels(analyser, buffer) {
+  if (!analyser || typeof analyser.getFloatTimeDomainData !== 'function' || !buffer || !buffer.length) return null;
+  analyser.getFloatTimeDomainData(buffer);
+  let peak = 0;
+  let sumSquares = 0;
+  for (let index = 0; index < buffer.length; index += 1) {
+    const sample = Number.isFinite(buffer[index]) ? buffer[index] : 0;
+    const absolute = Math.abs(sample);
+    if (absolute > peak) peak = absolute;
+    sumSquares += sample * sample;
+  }
+  const rms = Math.sqrt(sumSquares / Math.max(1, buffer.length));
+  const toDb = (value) => Math.max(-90, Math.min(0, 20 * Math.log10(Math.max(value, 0.0000316))));
+  return { rmsDb: toDb(rms), peakDb: toDb(peak) };
+}
+
 function startSpectrumLoop() {
   if (spectrumTimer) return;
   // Roughly 15 frames/s keeps extension messaging light; the popup animates locally at 60 FPS.
   spectrumTimer = setInterval(() => {
     if (!visualizerEnabled) return;
-    if (!visualizerLastHeartbeatAt || Date.now() - visualizerLastHeartbeatAt > VISUALIZER_HEARTBEAT_TIMEOUT_MS) {
+    if ((!visualizerLastHeartbeatAt || Date.now() - visualizerLastHeartbeatAt > VISUALIZER_HEARTBEAT_TIMEOUT_MS) &&
+        Date.now() > visualizerHandoffUntil) {
       visualizerEnabled = false;
+      visualizerHandoffUntil = 0;
       visualizerLastHeartbeatAt = 0;
       stopSpectrumLoop();
       return;
@@ -3789,19 +3826,27 @@ function startSpectrumLoop() {
         bins = toLogarithmicBands(frequencyBuffer, audioContext.sampleRate, spectrumBandCount);
         const needPeak = meterAnalysisFlags.peak;
         const needRms = meterAnalysisFlags.rms;
-        if ((needPeak || needRms) && timeDomainBuffer && analyserNode.getFloatTimeDomainData) {
-          analyserNode.getFloatTimeDomainData(timeDomainBuffer);
-          let peak = 0;
-          let sumSquares = 0;
-          for (let index = 0; index < timeDomainBuffer.length; index += 1) {
-            const sample = Number.isFinite(timeDomainBuffer[index]) ? timeDomainBuffer[index] : 0;
-            if (needPeak) peak = Math.max(peak, Math.abs(sample));
-            if (needRms) sumSquares += sample * sample;
+        // Measure what the listener actually receives, not the pre-limiter tap.
+        // The dedicated output analyser includes limiter and Night Mode attenuation.
+        // Fall back to the programme analyser only if the final output tap is unavailable.
+        if (needPeak || needRms) {
+          let levels = null;
+          try {
+            levels = readTimeDomainDbLevels(
+              outputProtectionAnalyserNode || analyserNode,
+              outputProtectionTimeDomainBuffer || timeDomainBuffer
+            );
+          } catch (meterError) {
+            if (outputProtectionAnalyserNode && outputProtectionAnalyserNode !== analyserNode) {
+              try { levels = readTimeDomainDbLevels(analyserNode, timeDomainBuffer); }
+              catch (fallbackMeterError) { console.debug('Could not sample output RMS/Peak:', fallbackMeterError?.message || fallbackMeterError); }
+            } else {
+              console.debug('Could not sample output RMS/Peak:', meterError?.message || meterError);
+            }
           }
-          if (needPeak) spectrumLevelPeakDb = Math.max(-90, Math.min(0, 20 * Math.log10(Math.max(peak, 0.0000316))));
-          if (needRms) {
-            const rms = Math.sqrt(sumSquares / Math.max(1, timeDomainBuffer.length));
-            spectrumLevelRmsDb = Math.max(-90, Math.min(0, 20 * Math.log10(Math.max(rms, 0.0000316))));
+          if (levels) {
+            if (needPeak) spectrumLevelPeakDb = levels.peakDb;
+            if (needRms) spectrumLevelRmsDb = levels.rmsDb;
           }
         }
       } catch (error) {

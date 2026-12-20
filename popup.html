@@ -45,8 +45,28 @@
       <small data-i18n="showcaseToolbarHint">Полная панель · PNG в высоком разрешении</small>
     </div>
     <div class="showcase-toolbar-actions">
+      <label class="showcase-select-control" for="showcasePresetSelect">
+        <span data-i18n="showcasePresetLabel">Вариант для GitHub</span>
+        <select id="showcasePresetSelect" aria-label="Вариант снимка" data-i18n-aria-label="showcasePresetLabel">
+          <option value="github-main" data-i18n="showcasePresetMain">Главная панель</option>
+          <option value="github-settings" data-i18n="showcasePresetSettings">Все настройки</option>
+          <option value="github-ab-oscilloscope" data-i18n="showcasePresetOscilloscope">Осциллограф A/B</option>
+          <option value="github-audio-tools" data-i18n="showcasePresetAudioTools">Аудиоинструменты</option>
+          <option value="github-graphic-eq" data-i18n="showcasePresetEqualizer">Графический EQ</option>
+          <option value="github-quick-settings" data-i18n="showcasePresetQuickSettings">Быстрые настройки</option>
+          <option value="github-monitoring" data-i18n="showcasePresetMonitoring">Аудиомониторинг</option>
+          <option value="github-spectrogram" data-i18n="showcasePresetSpectrogram">Спектрограмма</option>
+        </select>
+      </label>
+      <label class="showcase-select-control showcase-format-control" for="showcaseCaptureFormat">
+        <span data-i18n="showcaseFormatLabel">Формат</span>
+        <select id="showcaseCaptureFormat" aria-label="Формат изображения" data-i18n-aria-label="showcaseFormatLabel">
+          <option value="png" data-i18n="showcaseFormatPng">PNG · фото</option>
+          <option value="gif" data-i18n="showcaseFormatGif">GIF · анимация</option>
+        </select>
+      </label>
       <span id="showcaseCaptureStatus" class="showcase-capture-status" role="status" aria-live="polite"></span>
-      <button id="showcaseCaptureBtn" class="showcase-action-btn showcase-primary-btn" type="button" data-i18n="showcaseCaptureButton">Скачать полный PNG</button>
+      <button id="showcaseCaptureBtn" class="showcase-action-btn showcase-primary-btn" type="button" data-i18n="showcaseCaptureButton">Скачать PNG</button>
       <button id="showcaseSettingsBtn" class="showcase-action-btn" type="button" data-i18n="showcaseSettingsButton">Снимок настроек</button>
       <button id="showcaseMainBtn" class="showcase-action-btn" type="button" data-i18n="showcaseMainButton" hidden>Главная панель</button>
       <button id="showcaseExitBtn" class="showcase-action-btn" type="button" data-i18n="showcaseExitButton">Обычный вид</button>
@@ -430,14 +450,14 @@
             </label>
           </div>
 <div class="gta-palette-settings">
-        <button type="button" id="gtaPaletteToggle" class="gta-palette-heading" aria-expanded="true" aria-controls="gtaPaletteContent" data-i18n-aria-label="gtaPaletteLabel">
+        <button type="button" id="gtaPaletteToggle" class="gta-palette-heading" aria-expanded="false" aria-controls="gtaPaletteContent" data-i18n-aria-label="gtaPaletteLabel">
           <span class="gta-palette-heading-copy">
             <span class="settings-label" data-i18n="gtaPaletteLabel">Цветовая палитра GTA VI</span>
             <span class="settings-help" data-i18n="gtaPaletteDescription">Выберите одну из 25 палитр в галерее градиентов</span>
           </span>
           <span class="gta-palette-chevron" aria-hidden="true">⌄</span>
         </button>
-        <div id="gtaPaletteContent" class="gta-palette-content">
+        <div id="gtaPaletteContent" class="gta-palette-content" hidden>
           <div id="gtaPaletteGallery" class="gta-palette-gallery" role="radiogroup" aria-label="Цветовая палитра GTA VI" data-i18n-aria-label="gtaPaletteLabel"></div>
           <div class="gta-palette-preview-wrap">
             <div id="gtaPalettePreview" class="gta-palette-preview" role="img" aria-label="Предпросмотр цветовой палитры"></div>
@@ -825,8 +845,8 @@
           <label class="settings-row processed-output-boost-mode-row" for="processedOutputBoostModeSelect">
             <span class="settings-label" data-i18n="processedOutputBoostModeLabel">Режим усиления A</span>
             <select id="processedOutputBoostModeSelect" class="settings-select" data-i18n-aria-label="processedOutputBoostModeLabel">
+              <option value="auto" selected data-i18n="processedOutputBoostAuto">Авто</option>
               <option value="manual" data-i18n="processedOutputBoostManual">Ручной</option>
-              <option value="auto" data-i18n="processedOutputBoostAuto">Авто</option>
             </select>
           </label>
           <label class="settings-row processed-output-boost-row" for="processedOutputBoostSlider">
@@ -1857,7 +1877,7 @@
           <button type="button" id="mediaSeekBackBtn" class="media-transport-btn media-seek-btn" aria-label="Назад на 10 секунд" data-i18n-aria-label="mediaSeekBackward" title="Назад на 10 секунд" data-i18n-title="mediaSeekBackward">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M5.2 8.2V3.8m0 4.4h4.4M5.5 8.4A8 8 0 1 1 4.1 13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><text x="12.2" y="15.4" text-anchor="middle" fill="currentColor" font-size="6.5" font-weight="800">10</text></svg>
           </button>
-          <button type="button" id="mediaPreviousBtn" class="media-transport-btn" aria-label="Предыдущий трек" data-i18n-aria-label="mediaPrevious" title="Предыдущий трек" data-i18n-title="mediaPrevious">
+          <button type="button" id="mediaPreviousBtn" class="media-transport-btn" aria-label="Предыдущее просмотренное видео" data-i18n-aria-label="mediaPreviousWatchedVideo" title="Предыдущее просмотренное видео" data-i18n-title="mediaPreviousWatchedVideo">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M6 5v14M19 6 8 12l11 6V6Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <button type="button" id="mediaPlayPauseBtn" class="media-transport-btn media-transport-play" aria-label="Воспроизвести" data-i18n-aria-label="mediaPlay" title="Воспроизвести" data-i18n-title="mediaPlay" aria-pressed="false">
@@ -2230,6 +2250,7 @@
   <script src="shared/manual-auto-controls.js"></script>
   <script src="shared/ui-modes.js"></script>
   <script src="shared/audio-device-profiles.js"></script>
+  <script src="shared/gif-encoder.js"></script>
   <script src="shared/showcase-capture.js"></script>
   <script src="shared/screenshot-tools-preference.js"></script>
   <script src="shared/ui-mode-selector-preference.js"></script>

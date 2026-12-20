@@ -3368,9 +3368,12 @@ body[data-theme="light"] .toggle input:checked + .toggle-slider::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toggle-slider,
+  /* Keep essential ON/OFF feedback; shorten it instead of making the switch appear inert. */
+  .toggle-slider {
+    transition-duration: 90ms !important;
+  }
   .toggle-slider::after {
-    transition: none !important;
+    transition-duration: 90ms !important;
   }
 }
 
@@ -6258,8 +6261,6 @@ html.settings-showcase-page .factory-reset-section { break-inside: avoid; }
 html.settings-showcase-page .settings-panel[hidden],
 html.settings-showcase-page .settings-category-panel[hidden] { display: none !important; }
 html.settings-showcase-page .status { display: none !important; }
-html.settings-showcase-page .settings-category-panel,
-html.settings-showcase-page .settings-category-panel * { animation: none !important; transition: none !important; }
 html.settings-showcase-page body[data-theme="light"] .settings-category-panel {
   border-color: var(--v26-border, #dce3f0);
   background: linear-gradient(150deg, #fff, #f7f9fe);
@@ -7727,8 +7728,6 @@ html.expanded-window .settings-help { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .quick-setting-card,
-  .toggle-slider,
-  .toggle-slider::after,
   .settings-category-panel > .settings-row,
   .settings-select,
   .language-select,
@@ -7822,7 +7821,7 @@ html.expanded-window .settings-help { font-size: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .toggle-slider,
   .toggle-slider::after {
-    transition: none !important;
+    transition-duration: 90ms !important;
   }
 }
 
@@ -8921,4 +8920,129 @@ html, body { overscroll-behavior-y: contain; }
   .visualization-heading-row .spectrogram-title { font-size: 12px; }
   .visualization-heading-row .visualizer-subtitle,
   .visualization-heading-row .spectrogram-subtitle { font-size: 9px; }
+}
+
+
+/* GitHub capture presets and an animated-export control. */
+html.showcase-page .showcase-toolbar {
+  align-items: flex-start;
+}
+html.showcase-page .showcase-toolbar-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 1040px;
+}
+.showcase-select-control {
+  display: grid;
+  gap: 4px;
+  min-width: 148px;
+  color: #aeb9d5;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+.showcase-select-control select {
+  min-width: 148px;
+  min-height: 34px;
+  padding: 0 27px 0 10px;
+  border: 1px solid rgba(170,183,255,.28);
+  border-radius: 9px;
+  color: #edf2ff;
+  background: #202947;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+.showcase-select-control select:focus-visible {
+  outline: 2px solid #86b7ff;
+  outline-offset: 2px;
+}
+.showcase-format-control,
+.showcase-format-control select { min-width: 112px; }
+.showcase-capture-status { min-width: 112px; max-width: 210px; }
+html.settings-showcase-page .showcase-toolbar-actions { max-width: 640px; }
+html.settings-showcase-page .showcase-select-control { min-width: 126px; }
+html.settings-showcase-page .showcase-select-control select { min-width: 126px; }
+
+/* Main GitHub gallery variants: isolate one well-composed panel for a focused image. */
+html[data-showcase-preset="github-quick-settings"] .main-dashboard-body > :not(#quickSettingsPanel) {
+  display: none !important;
+}
+html[data-showcase-preset="github-quick-settings"] #quickSettingsPanel {
+  display: block !important;
+  grid-column: 1 / -1 !important;
+}
+html[data-showcase-preset="github-quick-settings"] #quickSettingsGrid[hidden] {
+  display: grid !important;
+}
+html[data-showcase-preset="github-quick-settings"] .quick-settings-grid:not([hidden]) {
+  display: grid !important;
+}
+html[data-showcase-preset="github-graphic-eq"] .main-dashboard-body > :not(#mediaControlsPanel) {
+  display: none !important;
+}
+html[data-showcase-preset="github-graphic-eq"] #mediaControlsPanel {
+  display: block !important;
+  grid-column: 1 / -1 !important;
+}
+html[data-showcase-preset="github-graphic-eq"] #mediaControlsBody > :not(#graphicEqPanel) {
+  display: none !important;
+}
+html[data-showcase-preset="github-graphic-eq"] #graphicEqPanel[hidden] {
+  display: block !important;
+}
+html[data-showcase-preset="github-monitoring"] .main-dashboard-body > :not(.main-monitoring-section) {
+  display: none !important;
+}
+html[data-showcase-preset="github-monitoring"] .main-monitoring-section {
+  display: grid !important;
+  grid-column: 1 / -1 !important;
+}
+
+/* Settings gallery variants: A/B is a dedicated image, not a tiny detail in the long settings sheet. */
+html[data-showcase-preset="github-ab-oscilloscope"] .settings-category-panels > :not(#settingsCategoryAdvancedTools),
+html[data-showcase-preset="github-audio-tools"] .settings-category-panels > :not(#settingsCategoryAdvancedTools) {
+  display: none !important;
+}
+html[data-showcase-preset="github-ab-oscilloscope"] #settingsCategoryAdvancedTools > .advanced-audio-tools-panel > :not(.audio-compare-block) {
+  display: none !important;
+}
+html[data-showcase-preset="github-ab-oscilloscope"] .audio-compare-block > :not(.audio-tools-section-copy):not(.ab-waveform-panel) {
+  display: none !important;
+}
+html[data-showcase-preset="github-ab-oscilloscope"] .ab-waveform-panel {
+  border-width: 1px;
+  padding: 22px;
+  border-radius: 18px;
+  box-shadow: 0 14px 38px rgba(0,0,0,.16);
+}
+html[data-showcase-preset="github-ab-oscilloscope"] .ab-waveform-canvas {
+  min-height: 112px;
+  height: 112px;
+}
+html[data-showcase-preset="github-audio-tools"] #settingsCategoryAdvancedTools {
+  display: block !important;
+}
+@media (max-width: 900px) {
+  html.showcase-page .showcase-toolbar { align-items: stretch; flex-wrap: wrap; }
+  html.showcase-page .showcase-toolbar-actions { justify-content: flex-start; max-width: none; }
+}
+
+
+/* Dedicated GitHub showcase crop for the waterfall spectrogram. */
+html[data-showcase-preset="github-spectrogram"] .spectrogram-panel {
+  display: block !important;
+  width: min(100%, 1120px) !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 24px !important;
+  box-sizing: border-box !important;
+  border-radius: 20px !important;
+}
+html[data-showcase-preset="github-spectrogram"] .spectrogram-stage {
+  height: 300px !important;
+  min-height: 300px !important;
 }

@@ -3,39 +3,85 @@
  *
  * Momentary: 400 ms K-weighted estimate.
  * Short-term: 3 s K-weighted estimate.
- * Integrated: rolling 10-minute BS.1770-style absolute/relative gated estimate (400 ms windows, 100 ms hop; displayed value refreshes once per second).
- * LRA: EBU Tech 3342 short-term loudness range; 3 s windows sampled every 100 ms with a 10-minute history.
- * True Peak: polyphase FIR oversampling based on the coefficient set in ITU-R BS.1770-5 Annex 2.
+ * Integrated: programme-to-date BS.1770 absolute/relative gated estimate (400 ms windows, 100 ms hop; displayed value refreshes once per second).
+ * LRA: EBU Tech 3342 short-term loudness range; 3 s windows sampled every 100 ms for the full measurement interval.
+ * True Peak: 33-tap Kaiser-sinc 4x polyphase interpolation with sub-sample peak refinement.
  *
  * The worklet is intentionally analysis-only: it emits silence on its output.
  */
-const VCP_INTEGRATED_HISTORY_SAMPLES = 10 * 60 * 10; // Integrated: overlapping 400 ms windows every 100 ms for 10 minutes.
-const VCP_LRA_HISTORY_SAMPLES = 10 * 60 * 10; // LRA: 3 s short-term windows sampled at 10 Hz for 10 minutes.
+const VCP_INTEGRATED_MIN_LUFS = -70;
+const VCP_INTEGRATED_MAX_LUFS = 20;
+const VCP_INTEGRATED_BIN_WIDTH = 0.01;
+const VCP_INTEGRATED_BIN_COUNT = Math.round((VCP_INTEGRATED_MAX_LUFS - VCP_INTEGRATED_MIN_LUFS) / VCP_INTEGRATED_BIN_WIDTH) + 1;
+const VCP_LRA_MIN_LUFS = -70;
+const VCP_LRA_MAX_LUFS = 20;
+const VCP_LRA_BIN_WIDTH = 0.1;
+const VCP_LRA_BIN_COUNT = Math.round((VCP_LRA_MAX_LUFS - VCP_LRA_MIN_LUFS) / VCP_LRA_BIN_WIDTH) + 1;
+
+
+function vcpLoudnessBesselI0(value) {
+  let sum = 1;
+  let term = 1;
+  const quarter = value * value / 4;
+  for (let index = 1; index < 40; index += 1) {
+    term *= quarter / (index * index);
+    sum += term;
+    if (term < sum * 1e-16) break;
+  }
+  return sum;
+}
+
+function vcpCreateLoudnessTruePeakPhases() {
+  const phaseCount = 4;
+  const tapCount = 33;
+  const halfTaps = 16;
+  const beta = 10.5;
+  const windowDenominator = vcpLoudnessBesselI0(beta);
+  const phases = [];
+  for (let phase = 0; phase < phaseCount; phase += 1) {
+    const targetLag = halfTaps - phase / phaseCount;
+    const coefficients = new Float64Array(tapCount);
+    let coefficientSum = 0;
+    for (let tap = 0; tap < tapCount; tap += 1) {
+      const distance = tap - targetLag;
+      const sinc = Math.abs(distance) < 1e-12 ? 1 : Math.sin(Math.PI * distance) / (Math.PI * distance);
+      const normalized = (tap - halfTaps) / (halfTaps + 1);
+      const window = vcpLoudnessBesselI0(beta * Math.sqrt(Math.max(0, 1 - normalized * normalized))) / windowDenominator;
+      coefficients[tap] = sinc * window;
+      coefficientSum += coefficients[tap];
+    }
+    for (let tap = 0; tap < tapCount; tap += 1) coefficients[tap] /= coefficientSum;
+    phases.push(coefficients);
+  }
+  return Object.freeze(phases);
+}
+
+// Prepare the True Peak filter at worklet load time, not inside the realtime sample loop.
+const VCP_LOUDNESS_TRUE_PEAK_PHASES = vcpCreateLoudnessTruePeakPhases();
 
 function vcpBiquadCoefficients(type, frequency, q, gainDb, rate) {
-  const w0 = 2 * Math.PI * frequency / rate;
-  const c = Math.cos(w0);
-  const s = Math.sin(w0);
-  const alpha = s / (2 * q);
-  let b0, b1, b2, a0, a1, a2;
+  // ITU-R BS.1770 K-weighting filter coefficients using the DeMan bilinear
+  // transform form. The RBJ shelf approximation is close, but misses the
+  // EBU -18 LUFS / -18 dBFS 1 kHz stereo calibration by about 0.25 dB.
+  const K = Math.tan(Math.PI * frequency / rate);
+  const K2 = K * K;
+  const denominator = 1 + K / q + K2;
+  let b0, b1, b2, a1, a2;
   if (type === 'highshelf') {
-    const A = Math.pow(10, gainDb / 40);
-    const rootA = Math.sqrt(A);
-    b0 = A * ((A + 1) + (A - 1) * c + 2 * rootA * alpha);
-    b1 = -2 * A * ((A - 1) + (A + 1) * c);
-    b2 = A * ((A + 1) + (A - 1) * c - 2 * rootA * alpha);
-    a0 = (A + 1) - (A - 1) * c + 2 * rootA * alpha;
-    a1 = 2 * ((A - 1) - (A + 1) * c);
-    a2 = (A + 1) - (A - 1) * c - 2 * rootA * alpha;
+    const Vh = Math.pow(10, gainDb / 20);
+    const Vb = Math.pow(Vh, 0.499666774155);
+    b0 = (Vh + Vb * K / q + K2) / denominator;
+    b1 = 2 * (K2 - Vh) / denominator;
+    b2 = (Vh - Vb * K / q + K2) / denominator;
   } else {
-    b0 = (1 + c) / 2;
-    b1 = -(1 + c);
-    b2 = (1 + c) / 2;
-    a0 = 1 + alpha;
-    a1 = -2 * c;
-    a2 = 1 - alpha;
+    // DeMan high-pass form; a0 is normalized to 1.
+    b0 = 1;
+    b1 = -2;
+    b2 = 1;
   }
-  return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
+  a1 = 2 * (K2 - 1) / denominator;
+  a2 = (1 - K / q + K2) / denominator;
+  return { b0, b1, b2, a1, a2 };
 }
 
 class VCPBiquadState {
@@ -64,10 +110,14 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
     this.blockEnergy = 0;
     this.blockTruePeak = 0;
     this.blockEnergies = [];
-    this.integratedWindows = [];
-    this.integratedWindowWriteIndex = 0;
-    this.shortTermHistory = [];
-    this.shortTermHistoryWriteIndex = 0;
+    this.integratedBinCounts = new Float64Array(VCP_INTEGRATED_BIN_COUNT);
+    this.integratedBinEnergySums = new Float64Array(VCP_INTEGRATED_BIN_COUNT);
+    this.integratedAbsoluteCount = 0;
+    this.integratedAbsoluteEnergySum = 0;
+    this.shortTermBinCounts = new Float64Array(VCP_LRA_BIN_COUNT);
+    this.shortTermBinEnergySums = new Float64Array(VCP_LRA_BIN_COUNT);
+    this.shortTermAbsoluteCount = 0;
+    this.shortTermAbsoluteEnergySum = 0;
     this.channelFilters = [];
     this.truePeakHistory = [];
     this.channelCount = 0;
@@ -98,14 +148,18 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
         } else {
           // Drop histories for indicators that were turned off; other loudness meters retain theirs.
           if (!this.meterFlags.lra) {
-            this.shortTermHistory.length = 0;
-            this.shortTermHistoryWriteIndex = 0;
+            this.shortTermBinCounts.fill(0);
+            this.shortTermBinEnergySums.fill(0);
+            this.shortTermAbsoluteCount = 0;
+            this.shortTermAbsoluteEnergySum = 0;
             this.loudnessRange = null;
             this.blocksSinceLraCalculation = 0;
           }
           if (!this.meterFlags.lufsI && !this.meterFlags.lra) {
-            this.integratedWindows.length = 0;
-            this.integratedWindowWriteIndex = 0;
+            this.integratedBinCounts.fill(0);
+            this.integratedBinEnergySums.fill(0);
+            this.integratedAbsoluteCount = 0;
+            this.integratedAbsoluteEnergySum = 0;
             this.integratedLufs = null;
             this.blocksSinceIntegratedUpdate = 0;
           }
@@ -113,7 +167,7 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
         if (!this.meterFlags.truePeak) {
           this.blockTruePeak = 0;
           this.truePeakHoldDbtp = -100;
-          this.truePeakHistory = this.truePeakHistory.map(() => ({ samples: 0, pos: 0, buffer: new Float64Array(24) }));
+          this.truePeakHistory = this.truePeakHistory.map(() => ({ samples: 0, pos: 0, buffer: new Float64Array(66), subsamplePrevious2: 0, subsamplePrevious: 0, subsampleCount: 0 }));
         }
       }
     };
@@ -123,10 +177,14 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
     this.blockSamples = 0;
     this.blockEnergy = 0;
     this.blockEnergies.length = 0;
-    this.integratedWindows.length = 0;
-    this.integratedWindowWriteIndex = 0;
-    this.shortTermHistory.length = 0;
-    this.shortTermHistoryWriteIndex = 0;
+    this.integratedBinCounts.fill(0);
+    this.integratedBinEnergySums.fill(0);
+    this.integratedAbsoluteCount = 0;
+    this.integratedAbsoluteEnergySum = 0;
+    this.shortTermBinCounts.fill(0);
+    this.shortTermBinEnergySums.fill(0);
+    this.shortTermAbsoluteCount = 0;
+    this.shortTermAbsoluteEnergySum = 0;
     this.blocksSinceIntegratedUpdate = 0;
     this.blocksSinceLraCalculation = 0;
     this.elapsedBlocks = 0;
@@ -139,17 +197,21 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
     this.blockEnergy = 0;
     this.blockTruePeak = 0;
     this.blockEnergies.length = 0;
-    this.integratedWindows.length = 0;
-    this.integratedWindowWriteIndex = 0;
-    this.shortTermHistory.length = 0;
-    this.shortTermHistoryWriteIndex = 0;
+    this.integratedBinCounts.fill(0);
+    this.integratedBinEnergySums.fill(0);
+    this.integratedAbsoluteCount = 0;
+    this.integratedAbsoluteEnergySum = 0;
+    this.shortTermBinCounts.fill(0);
+    this.shortTermBinEnergySums.fill(0);
+    this.shortTermAbsoluteCount = 0;
+    this.shortTermAbsoluteEnergySum = 0;
     this.blocksSinceIntegratedUpdate = 0;
     this.blocksSinceLraCalculation = 0;
     this.elapsedBlocks = 0;
     this.integratedLufs = null;
     this.loudnessRange = null;
     this.truePeakHoldDbtp = -100;
-    this.truePeakHistory = this.truePeakHistory.map(() => ({ samples: 0, pos: 0, buffer: new Float64Array(24) }));
+    this.truePeakHistory = this.truePeakHistory.map(() => ({ samples: 0, pos: 0, buffer: new Float64Array(66), subsamplePrevious2: 0, subsamplePrevious: 0, subsampleCount: 0 }));
   }
 
   ensureChannels(count) {
@@ -161,16 +223,20 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
       shelf: new VCPBiquadState(shelf),
       highpass: new VCPBiquadState(highpass)
     }));
-    this.truePeakHistory = Array.from({ length: safeCount }, () => ({ samples: 0, pos: 0, buffer: new Float64Array(24) }));
+    this.truePeakHistory = Array.from({ length: safeCount }, () => ({ samples: 0, pos: 0, buffer: new Float64Array(66), subsamplePrevious2: 0, subsamplePrevious: 0, subsampleCount: 0 }));
     this.channelCount = safeCount;
     this.blockSamples = 0;
     this.blockEnergy = 0;
     this.blockTruePeak = 0;
     this.blockEnergies.length = 0;
-    this.integratedWindows.length = 0;
-    this.integratedWindowWriteIndex = 0;
-    this.shortTermHistory.length = 0;
-    this.shortTermHistoryWriteIndex = 0;
+    this.integratedBinCounts.fill(0);
+    this.integratedBinEnergySums.fill(0);
+    this.integratedAbsoluteCount = 0;
+    this.integratedAbsoluteEnergySum = 0;
+    this.shortTermBinCounts.fill(0);
+    this.shortTermBinEnergySums.fill(0);
+    this.shortTermAbsoluteCount = 0;
+    this.shortTermAbsoluteEnergySum = 0;
     this.blocksSinceIntegratedUpdate = 0;
     this.blocksSinceLraCalculation = 0;
     this.elapsedBlocks = 0;
@@ -192,101 +258,115 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
   }
 
   recordIntegratedWindow(energy) {
-    if (!Number.isFinite(energy) || energy < 0) return;
-    if (this.integratedWindows.length < VCP_INTEGRATED_HISTORY_SAMPLES) {
-      this.integratedWindows.push(energy);
-      if (this.integratedWindows.length === VCP_INTEGRATED_HISTORY_SAMPLES) this.integratedWindowWriteIndex = 0;
-      return;
-    }
-    this.integratedWindows[this.integratedWindowWriteIndex] = energy;
-    this.integratedWindowWriteIndex = (this.integratedWindowWriteIndex + 1) % VCP_INTEGRATED_HISTORY_SAMPLES;
+    if (!Number.isFinite(energy) || energy <= 0) return;
+    const lufs = this.energyToLufs(energy);
+    if (!Number.isFinite(lufs) || lufs < VCP_INTEGRATED_MIN_LUFS) return;
+    const bounded = Math.min(VCP_INTEGRATED_MAX_LUFS, lufs);
+    const index = Math.max(0, Math.min(VCP_INTEGRATED_BIN_COUNT - 1,
+      Math.round((bounded - VCP_INTEGRATED_MIN_LUFS) / VCP_INTEGRATED_BIN_WIDTH)));
+    this.integratedBinCounts[index] += 1;
+    this.integratedBinEnergySums[index] += energy;
+    this.integratedAbsoluteCount += 1;
+    this.integratedAbsoluteEnergySum += energy;
   }
 
   recordShortTermLraSample(lufs) {
-    if (!Number.isFinite(lufs)) return;
-    if (this.shortTermHistory.length < VCP_LRA_HISTORY_SAMPLES) {
-      this.shortTermHistory.push(lufs);
-      if (this.shortTermHistory.length === VCP_LRA_HISTORY_SAMPLES) this.shortTermHistoryWriteIndex = 0;
-      return;
-    }
-    this.shortTermHistory[this.shortTermHistoryWriteIndex] = lufs;
-    this.shortTermHistoryWriteIndex = (this.shortTermHistoryWriteIndex + 1) % VCP_LRA_HISTORY_SAMPLES;
+    if (!Number.isFinite(lufs) || lufs < VCP_LRA_MIN_LUFS) return;
+    const bounded = Math.min(VCP_LRA_MAX_LUFS, lufs);
+    const index = Math.max(0, Math.min(VCP_LRA_BIN_COUNT - 1,
+      Math.round((bounded - VCP_LRA_MIN_LUFS) / VCP_LRA_BIN_WIDTH)));
+    const energy = Math.pow(10, (lufs + 0.691) / 10);
+    this.shortTermBinCounts[index] += 1;
+    this.shortTermBinEnergySums[index] += energy;
+    this.shortTermAbsoluteCount += 1;
+    this.shortTermAbsoluteEnergySum += energy;
   }
 
   calculateIntegratedLufs() {
-    const absoluteGated = this.integratedWindows.filter((energy) => energy > 1e-12 && this.energyToLufs(energy) >= -70);
-    if (!absoluteGated.length) return null;
-    const ungatedMean = absoluteGated.reduce((sum, energy) => sum + energy, 0) / absoluteGated.length;
-    const relativeGateLufs = this.energyToLufs(ungatedMean) - 10;
-    const gated = absoluteGated.filter((energy) => this.energyToLufs(energy) >= Math.max(-70, relativeGateLufs));
-    if (!gated.length) return null;
-    const mean = gated.reduce((sum, energy) => sum + energy, 0) / gated.length;
-    return this.energyToLufs(mean);
-  }
-
-  percentile(values, percentile) {
-    if (!values.length) return null;
-    const sorted = [...values].sort((a, b) => a - b);
-    // EBU Tech 3342 reference percentile uses the nearest ranked element.
-    const index = Math.max(0, Math.min(sorted.length - 1, Math.round((sorted.length - 1) * percentile)));
-    return sorted[index];
+    if (!this.integratedAbsoluteCount || !Number.isFinite(this.integratedAbsoluteEnergySum)) return null;
+    const absoluteMean = this.integratedAbsoluteEnergySum / this.integratedAbsoluteCount;
+    const relativeGateLufs = this.energyToLufs(absoluteMean) - 10;
+    const firstBin = Math.max(0, Math.min(VCP_INTEGRATED_BIN_COUNT,
+      Math.ceil((relativeGateLufs - VCP_INTEGRATED_MIN_LUFS) / VCP_INTEGRATED_BIN_WIDTH)));
+    let count = 0;
+    let energySum = 0;
+    for (let index = firstBin; index < VCP_INTEGRATED_BIN_COUNT; index += 1) {
+      count += this.integratedBinCounts[index];
+      energySum += this.integratedBinEnergySums[index];
+    }
+    if (!count || !Number.isFinite(energySum)) return null;
+    const result = this.energyToLufs(energySum / count);
+    return Number.isFinite(result) ? result : null;
   }
 
   calculateLra() {
-    if (this.shortTermHistory.length < 10) return null;
-    const absoluteGated = this.shortTermHistory.filter((value) => Number.isFinite(value) && value >= -70);
-    if (absoluteGated.length < 10) return null;
-    const meanEnergy = absoluteGated.reduce((sum, value) => sum + Math.pow(10, (value + 0.691) / 10), 0) / absoluteGated.length;
-    const relativeGate = Math.max(-70, this.energyToLufs(meanEnergy) - 20);
-    const gated = absoluteGated.filter((value) => value >= relativeGate);
-    if (gated.length < 10) return null;
-    const p10 = this.percentile(gated, 0.10);
-    const p95 = this.percentile(gated, 0.95);
+    if (this.shortTermAbsoluteCount < 10 || !Number.isFinite(this.shortTermAbsoluteEnergySum)) return null;
+    const meanEnergy = this.shortTermAbsoluteEnergySum / this.shortTermAbsoluteCount;
+    const relativeGate = Math.max(VCP_LRA_MIN_LUFS, this.energyToLufs(meanEnergy) - 20);
+    const firstBin = Math.max(0, Math.min(VCP_LRA_BIN_COUNT,
+      Math.ceil((relativeGate - VCP_LRA_MIN_LUFS) / VCP_LRA_BIN_WIDTH)));
+    let gatedCount = 0;
+    for (let index = firstBin; index < VCP_LRA_BIN_COUNT; index += 1) gatedCount += this.shortTermBinCounts[index];
+    if (gatedCount < 10) return null;
+    const percentileAt = (fraction) => {
+      const rank = Math.max(0, Math.ceil(fraction * gatedCount) - 1);
+      let cumulative = 0;
+      for (let index = firstBin; index < VCP_LRA_BIN_COUNT; index += 1) {
+        cumulative += this.shortTermBinCounts[index];
+        if (cumulative > rank) return VCP_LRA_MIN_LUFS + index * VCP_LRA_BIN_WIDTH;
+      }
+      return null;
+    };
+    const p10 = percentileAt(0.10);
+    const p95 = percentileAt(0.95);
     if (!Number.isFinite(p10) || !Number.isFinite(p95)) return null;
     return Math.max(0, Math.min(50, p95 - p10));
   }
 
-  // Coefficients from the four-phase polyphase FIR table in ITU-R BS.1770-5 Annex 2.
-  // The table specifies 4x oversampling at 48 kHz and uses alternate phases for 2x at 96 kHz.
-  static get TRUE_PEAK_PHASES() {
-    return [
-      [0.001708984375, 0.010986328125, -0.0196533203125, 0.033203125, -0.0594482421875, 0.1373291015625, 0.97216796875, -0.102294921875, 0.047607421875, -0.026611328125, 0.014892578125, -0.00830078125],
-      [-0.0291748046875, 0.029296875, -0.0517578125, 0.089111328125, -0.16650390625, 0.465087890625, 0.77978515625, -0.2003173828125, 0.1015625, -0.0582275390625, 0.0330810546875, -0.0189208984375],
-      [-0.0189208984375, 0.0330810546875, -0.0582275390625, 0.1015625, -0.2003173828125, 0.77978515625, 0.465087890625, -0.16650390625, 0.089111328125, -0.0517578125, 0.029296875, -0.0291748046875],
-      [-0.00830078125, 0.014892578125, -0.026611328125, 0.047607421875, -0.102294921875, 0.97216796875, 0.1373291015625, -0.0594482421875, 0.033203125, -0.0196533203125, 0.010986328125, 0.001708984375]
-    ];
+
+  addTruePeakSubsample(history, magnitude, maximum) {
+    if (history.subsampleCount >= 2) {
+      const left = history.subsamplePrevious2;
+      const center = history.subsamplePrevious;
+      const right = magnitude;
+      if (center >= left && center >= right) {
+        const denominator = left - 2 * center + right;
+        if (denominator < -1e-12) {
+          const offset = 0.5 * (left - right) / denominator;
+          if (Math.abs(offset) <= 1) {
+            const estimate = center - ((right - left) * (right - left)) / (8 * denominator);
+            if (Number.isFinite(estimate)) maximum = Math.max(maximum, estimate);
+          }
+        }
+      }
+    }
+    history.subsamplePrevious2 = history.subsamplePrevious;
+    history.subsamplePrevious = magnitude;
+    history.subsampleCount = Math.min(2, history.subsampleCount + 1);
+    return maximum;
   }
 
   interpolateTruePeak(history, current) {
-    // Double-length ring buffer keeps the newest 12 samples contiguous without copyWithin.
-    // It is numerically equivalent to the former shift-array implementation.
     const buffer = history.buffer;
     const position = history.pos;
     buffer[position] = current;
-    buffer[position + 12] = current;
-    history.pos = (position + 1) % 12;
+    buffer[position + 33] = current;
+    history.pos = (position + 1) % 33;
     history.samples += 1;
 
     let maximum = Math.abs(current);
-    if (history.samples < 12) return maximum;
-    const phases = VCPKWeightedLoudnessProcessor.TRUE_PEAK_PHASES;
-    const twoPhase = this.sampleRate >= 96000;
-    const base = history.pos + 11; // newest sample; tap 0 multiplies this value.
-    let phase0 = 0;
-    let phase2 = 0;
-    let phase1 = 0;
-    let phase3 = 0;
-    for (let tap = 0; tap < 12; tap += 1) {
-      const sample = buffer[base - tap];
-      phase0 += phases[0][tap] * sample;
-      phase2 += phases[2][tap] * sample;
-      if (!twoPhase) {
-        phase1 += phases[1][tap] * sample;
-        phase3 += phases[3][tap] * sample;
-      }
+    if (history.samples < 33) return maximum;
+    const phases = VCP_LOUDNESS_TRUE_PEAK_PHASES;
+    const phaseIndexes = [0, 1, 2, 3];
+    const base = history.pos + 32;
+    for (const phaseIndex of phaseIndexes) {
+      const coefficients = phases[phaseIndex];
+      let value = 0;
+      for (let tap = 0; tap < 33; tap += 1) value += coefficients[tap] * buffer[base - tap];
+      const magnitude = Math.abs(value);
+      maximum = Math.max(maximum, magnitude);
+      maximum = this.addTruePeakSubsample(history, magnitude, maximum);
     }
-    maximum = Math.max(maximum, Math.abs(phase0), Math.abs(phase2));
-    if (!twoPhase) maximum = Math.max(maximum, Math.abs(phase1), Math.abs(phase3));
     return maximum;
   }
 
@@ -380,7 +460,7 @@ class VCPKWeightedLoudnessProcessor extends AudioWorkletProcessor {
         shortTermLufs: this.meterFlags.lufsS ? shortTermLufs : null,
         truePeakDbtp: needsTruePeak ? blockTruePeakDbtp : null,
         truePeakHoldDbtp: needsTruePeak ? this.truePeakHoldDbtp : null,
-        measurementDurationSeconds: needsLoudness ? Math.min(600, this.elapsedBlocks * this.blockSize / this.sampleRate) : 0
+        measurementDurationSeconds: needsLoudness ? this.elapsedBlocks * this.blockSize / this.sampleRate : 0
       });
     }
     return true;

@@ -1,23 +1,59 @@
 /*
  * Volume Controller Pro - look-ahead linked-channel True Peak limiter.
- * Uses the same four-phase FIR coefficient set as loudness-meter-worklet.js.
+ * Uses 33-tap Kaiser-windowed sinc reconstruction at 4x for every supported sample rate.
  * A short delay lets the detector attenuate transients before they reach output.
  */
-const VCP_TRUE_PEAK_PHASES = Object.freeze([
-  Object.freeze([0.001708984375, 0.010986328125, -0.0196533203125, 0.033203125, -0.0594482421875, 0.1373291015625, 0.97216796875, -0.102294921875, 0.047607421875, -0.026611328125, 0.014892578125, -0.00830078125]),
-  Object.freeze([-0.0291748046875, 0.029296875, -0.0517578125, 0.089111328125, -0.16650390625, 0.465087890625, 0.77978515625, -0.2003173828125, 0.1015625, -0.0582275390625, 0.0330810546875, -0.0189208984375]),
-  Object.freeze([-0.0189208984375, 0.0330810546875, -0.0582275390625, 0.1015625, -0.2003173828125, 0.77978515625, 0.465087890625, -0.16650390625, 0.089111328125, -0.0517578125, 0.029296875, -0.0291748046875]),
-  Object.freeze([-0.00830078125, 0.014892578125, -0.026611328125, 0.047607421875, -0.102294921875, 0.97216796875, 0.1373291015625, -0.0594482421875, 0.033203125, -0.0196533203125, 0.010986328125, 0.001708984375])
-]);
+function vcpBesselI0(value) {
+  let sum = 1;
+  let term = 1;
+  const quarter = value * value / 4;
+  for (let index = 1; index < 40; index += 1) {
+    term *= quarter / (index * index);
+    sum += term;
+    if (term < sum * 1e-16) break;
+  }
+  return sum;
+}
+
+function vcpCreateTruePeakPhases() {
+  // 4x oversampling with a longer Kaiser-windowed sinc kernel. The old 17-tap
+  // kernel under-estimated inter-sample peaks on broadband, noise-like input.
+  const phaseCount = 4;
+  const tapCount = 33;
+  const halfTaps = 16;
+  const beta = 10.5;
+  const windowDenominator = vcpBesselI0(beta);
+  const phases = [];
+  for (let phase = 0; phase < phaseCount; phase += 1) {
+    const targetLag = halfTaps - phase / phaseCount;
+    const coefficients = new Float64Array(tapCount);
+    let coefficientSum = 0;
+    for (let tap = 0; tap < tapCount; tap += 1) {
+      const distance = tap - targetLag;
+      const sinc = Math.abs(distance) < 1e-12 ? 1 : Math.sin(Math.PI * distance) / (Math.PI * distance);
+      const normalized = (tap - halfTaps) / (halfTaps + 1);
+      const window = vcpBesselI0(beta * Math.sqrt(Math.max(0, 1 - normalized * normalized))) / windowDenominator;
+      const coefficient = sinc * window;
+      coefficients[tap] = coefficient;
+      coefficientSum += coefficient;
+    }
+    for (let tap = 0; tap < tapCount; tap += 1) coefficients[tap] /= coefficientSum;
+    phases.push(coefficients);
+  }
+  return Object.freeze(phases);
+}
+
+const VCP_TRUE_PEAK_PHASES = vcpCreateTruePeakPhases();
 
 class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
   constructor(options = {}) {
     super();
     const processorOptions = options.processorOptions || {};
-    this.lookaheadFrames = Math.max(2, Math.min(Math.round(sampleRate * 0.006), Math.round(sampleRate * 0.003)));
+    this.lookaheadFrames = Math.max(2, Math.round(sampleRate * 0.003));
     this.delayCapacity = this.lookaheadFrames;
     this.delayBuffers = [];
     this.truePeakHistory = [];
+    this.truePeakPhaseIndexes = [0, 1, 2, 3];
     this.currentSamples = new Float32Array(1);
     this.delayedSamples = new Float32Array(1);
     this.channelCount = 0;
@@ -26,10 +62,11 @@ class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
     this.frameIndex = 0;
     this.ceilingDbtp = Number.isFinite(processorOptions.ceilingDbtp)
       ? Math.max(-6, Math.min(-0.5, processorOptions.ceilingDbtp)) : -1.2;
-    this.ceilingLinear = Math.pow(10, this.ceilingDbtp / 20);
+    // A small 0.2 dB safety margin covers residual interpolation error between
+    // the 4x reconstructed points, including broadband transient material.
+    this.detectorCeilingLinear = Math.pow(10, (this.ceilingDbtp - 0.2) / 20);
     this.gain = 1;
     this.releaseAlpha = 1 - Math.exp(-1 / (sampleRate * 0.060));
-    this.attackAlpha = 1 - Math.exp(-1 / (sampleRate * 0.00020));
     this.queueCapacity = this.lookaheadFrames + 4;
     this.peakQueueValues = new Float32Array(this.queueCapacity);
     this.peakQueueIndices = new Float64Array(this.queueCapacity);
@@ -40,7 +77,7 @@ class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
       const data = event.data || {};
       if (data.type === 'SET_CEILING' && Number.isFinite(data.ceilingDbtp)) {
         this.ceilingDbtp = Math.max(-6, Math.min(-0.5, data.ceilingDbtp));
-        this.ceilingLinear = Math.pow(10, this.ceilingDbtp / 20);
+        this.detectorCeilingLinear = Math.pow(10, (this.ceilingDbtp - 0.2) / 20);
       }
       if (data.type === 'RESET') this.resetState();
     };
@@ -51,7 +88,7 @@ class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
     if (count <= this.channelCount) return;
     for (let index = this.channelCount; index < count; index += 1) {
       this.delayBuffers[index] = new Float32Array(this.delayCapacity);
-      this.truePeakHistory[index] = { samples: 0, pos: 0, buffer: new Float64Array(24) };
+      this.truePeakHistory[index] = { samples: 0, pos: 0, buffer: new Float64Array(66), subsamplePrevious2: 0, subsamplePrevious: 0, subsampleCount: 0 };
     }
     this.currentSamples = new Float32Array(count);
     this.delayedSamples = new Float32Array(count);
@@ -64,6 +101,9 @@ class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
       history.samples = 0;
       history.pos = 0;
       history.buffer.fill(0);
+      history.subsamplePrevious2 = 0;
+      history.subsamplePrevious = 0;
+      history.subsampleCount = 0;
     });
     this.writeIndex = 0;
     this.framesSeen = 0;
@@ -73,29 +113,47 @@ class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
     this.queueCount = 0;
   }
 
+  addTruePeakSubsample(history, magnitude, maximum) {
+    if (history.subsampleCount >= 2) {
+      const left = history.subsamplePrevious2;
+      const center = history.subsamplePrevious;
+      const right = magnitude;
+      if (center >= left && center >= right) {
+        const denominator = left - 2 * center + right;
+        if (denominator < -1e-12) {
+          const offset = 0.5 * (left - right) / denominator;
+          if (Math.abs(offset) <= 1) {
+            const estimate = center - ((right - left) * (right - left)) / (8 * denominator);
+            if (Number.isFinite(estimate)) maximum = Math.max(maximum, estimate);
+          }
+        }
+      }
+    }
+    history.subsamplePrevious2 = history.subsamplePrevious;
+    history.subsamplePrevious = magnitude;
+    history.subsampleCount = Math.min(2, history.subsampleCount + 1);
+    return maximum;
+  }
+
   getChannelTruePeak(history, sample) {
     const buffer = history.buffer;
     const position = history.pos;
     buffer[position] = sample;
-    buffer[position + 12] = sample;
-    history.pos = (position + 1) % 12;
+    buffer[position + 33] = sample;
+    history.pos = (position + 1) % 33;
     history.samples += 1;
     let maximum = Math.abs(sample);
-    if (history.samples < 12) return maximum;
-    const phases = VCP_TRUE_PEAK_PHASES;
-    const base = history.pos + 11;
-    let phase0 = 0;
-    let phase1 = 0;
-    let phase2 = 0;
-    let phase3 = 0;
-    for (let tap = 0; tap < 12; tap += 1) {
-      const value = buffer[base - tap];
-      phase0 += phases[0][tap] * value;
-      phase1 += phases[1][tap] * value;
-      phase2 += phases[2][tap] * value;
-      phase3 += phases[3][tap] * value;
+    if (history.samples < 33) return maximum;
+    const base = history.pos + 32;
+    for (const phaseIndex of this.truePeakPhaseIndexes) {
+      const coefficients = VCP_TRUE_PEAK_PHASES[phaseIndex];
+      let value = 0;
+      for (let tap = 0; tap < 33; tap += 1) value += coefficients[tap] * buffer[base - tap];
+      const magnitude = Math.abs(value);
+      maximum = Math.max(maximum, magnitude);
+      maximum = this.addTruePeakSubsample(history, magnitude, maximum);
     }
-    return Math.max(maximum, Math.abs(phase0), Math.abs(phase1), Math.abs(phase2), Math.abs(phase3));
+    return maximum;
   }
 
   pushPeak(peak) {
@@ -141,8 +199,8 @@ class VCPTruePeakLimiterProcessor extends AudioWorkletProcessor {
       }
       this.pushPeak(linkedPeak);
       const lookaheadPeak = this.queueCount > 0 ? this.peakQueueValues[this.queueHead] : linkedPeak;
-      const targetGain = lookaheadPeak > this.ceilingLinear
-        ? this.ceilingLinear / Math.max(1e-12, lookaheadPeak) : 1;
+      const targetGain = lookaheadPeak > this.detectorCeilingLinear
+        ? this.detectorCeilingLinear / Math.max(1e-12, lookaheadPeak) : 1;
       // The look-ahead window provides attack time, so gain reduction can be immediate
       // without audible attack lag. Only recovery is smoothed to avoid pumping.
       if (targetGain < this.gain) this.gain = targetGain;

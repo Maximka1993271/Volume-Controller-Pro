@@ -13,7 +13,7 @@
     "test:ab-waveform": "node tests/ab-waveform-tests.cjs",
     "test:quality-smoke": "node tests/quality-smoke-tests.cjs",
     "test:compatibility": "node tests/compatibility-regression-tests.cjs",
-    "test:all": "node tests/settings-category-order-tests.cjs && node tests/media-artwork-ui-tests.cjs && node tests/visualizer-spectrogram-header-tests.cjs && node tests/ab-audio-controls-light-theme-tests.cjs && node tests/ab-waveform-tests.cjs && node tests/active-graph-self-calibration-tests.cjs && node tests/audio-path-regression-tests.cjs && node tests/audio-worklet-resilience-tests.cjs && node tests/capture-lifecycle-regression-tests.cjs && node tests/compatibility-regression-tests.cjs && node tests/device-calibration-safety-tests.cjs && node tests/dynamics-compressor-makeup-tests.cjs && node tests/eq-headroom-region-tests.cjs && node tests/loudness-meter-worklet-tests.cjs && node tests/night-mode-routing-tests.cjs && node tests/optional-dsp-routing-tests.cjs && node tests/processed-output-boost-default-tests.cjs && node tests/profile-presets-light-theme-tests.cjs && node tests/profiles-reserve-light-theme-tests.cjs && node tests/quality-smoke-tests.cjs && node tests/seasonal-default-tests.cjs && node tests/sound-presets-tests.cjs && node tests/spatial-room-impulse-tests.cjs && node tests/track-profiles-tests.cjs && node tests/true-peak-limiter-worklet-tests.cjs && node tests/voice-dynamics-vad-tests.cjs && node tests/voice-vad-tests.cjs && node tests/volume-persistence-race-tests.cjs",
+    "test:all": "node tests/showcase-capture-tests.cjs && node tests/spectrogram-showcase-capture-tests.cjs && node tests/gif-encoder-tests.cjs && node tests/live-meter-switch-motion-tests.cjs && node tests/quick-settings-dark-toggle-tests.cjs && node tests/quick-settings-reliable-actions-tests.cjs && node tests/equalizer-motion-design-tests.cjs && node tests/toggle-interaction-tests.cjs && node tests/auto-audio-defaults-tests.cjs && node tests/light-theme-contrast-tests.cjs && node tests/settings-category-order-tests.cjs && node tests/media-artwork-ui-tests.cjs && node tests/visualizer-spectrogram-header-tests.cjs && node tests/ab-audio-controls-light-theme-tests.cjs && node tests/ab-waveform-tests.cjs && node tests/active-graph-self-calibration-tests.cjs && node tests/audio-path-regression-tests.cjs && node tests/audio-worklet-resilience-tests.cjs && node tests/capture-lifecycle-regression-tests.cjs && node tests/compatibility-regression-tests.cjs && node tests/device-calibration-safety-tests.cjs && node tests/dynamics-compressor-makeup-tests.cjs && node tests/eq-headroom-region-tests.cjs && node tests/loudness-meter-worklet-tests.cjs && node tests/dsp-reference-compliance-tests.cjs && node tests/night-mode-routing-tests.cjs && node tests/optional-dsp-routing-tests.cjs && node tests/processed-output-boost-default-tests.cjs && node tests/profile-presets-light-theme-tests.cjs && node tests/profiles-reserve-light-theme-tests.cjs && node tests/quality-smoke-tests.cjs && node tests/seasonal-default-tests.cjs && node tests/sound-presets-tests.cjs && node tests/spatial-room-impulse-tests.cjs && node tests/track-profiles-tests.cjs && node tests/true-peak-limiter-worklet-tests.cjs && node tests/voice-dynamics-vad-tests.cjs && node tests/voice-vad-tests.cjs && node tests/volume-persistence-race-tests.cjs && node tests/settings-persistence-restart-tests.cjs && node tests/performance-guardrails-tests.cjs && node tests/reproducible-build-tests.cjs && node tests/media-previous-button-tests.cjs && node tests/youtube-watch-history-delivery-tests.cjs && node tests/youtube-watch-history-live-channel-tests.cjs && node tests/tiktok-feed-navigation-reliability-tests.cjs && node tests/kick-capture-policy-tests.cjs",
     "test:voice-dynamics-vad": "node tests/voice-dynamics-vad-tests.cjs",
     "test": "npm run test:all",
     "test:processed-output-boost-defaults": "node tests/processed-output-boost-default-tests.cjs",
@@ -29,9 +29,16 @@
     "test:e2e:chromium": "python developer/scripts/e2e-extension.py --browser chromium",
     "test:media-artwork": "node tests/media-artwork-ui-tests.cjs",
     "test:settings-category-order": "node tests/settings-category-order-tests.cjs",
-    "test:visualizer-spectrogram-header": "node tests/visualizer-spectrogram-header-tests.cjs"
-  },
-  "devDependencies": {
-    "terser": "5.44.0"
+    "test:visualizer-spectrogram-header": "node tests/visualizer-spectrogram-header-tests.cjs",
+    "test:gif-encoder": "node tests/gif-encoder-tests.cjs",
+    "test:showcase-capture": "node tests/showcase-capture-tests.cjs",
+    "test:spectrogram-showcase-capture": "node tests/spectrogram-showcase-capture-tests.cjs",
+    "test:persistence-restart": "node tests/settings-persistence-restart-tests.cjs",
+    "test:performance-guardrails": "node tests/performance-guardrails-tests.cjs",
+    "build:production:minified": "node developer/scripts/build-production.mjs --minify",
+    "test:reproducible-build": "node tests/reproducible-build-tests.cjs",
+    "test:dsp-reference-compliance": "node tests/dsp-reference-compliance-tests.cjs",
+    "test:tiktok-feed-navigation": "node tests/tiktok-feed-navigation-reliability-tests.cjs",
+    "test:kick-capture-policy": "node tests/kick-capture-policy-tests.cjs"
   }
 }

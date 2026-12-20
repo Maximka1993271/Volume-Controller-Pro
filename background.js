@@ -6,7 +6,7 @@
  * UK: Фоновий сервіс MV3. Він серіалізує запуск/зупинку захоплення, перевіряє команди popup,
  *     з'єднує інтерфейс з offscreen-аудіографом і зберігає статуси.
  */
-importScripts('shared/site-policy.js', 'shared/parametric-eq.js', 'shared/device-calibration.js', 'shared/pro-audio-voicing.js', 'shared/validation.js', 'shared/settings-migrations.js', 'shared/manual-auto-controls.js', 'shared/spotify-shuffle-storage.js', 'shared/smart-audio-scenes.js', 'shared/runtime-resilience.js');
+importScripts('shared/site-policy.js', 'shared/parametric-eq.js', 'shared/device-calibration.js', 'shared/pro-audio-voicing.js', 'shared/validation.js', 'shared/settings-migrations.js', 'shared/manual-auto-controls.js', 'shared/spotify-shuffle-storage.js', 'shared/smart-audio-scenes.js', 'shared/runtime-resilience.js', 'shared/youtube-watch-history.js');
 try {
   importScripts('shared/genres.js');
 } catch (error) {
@@ -92,6 +92,28 @@ async function hidePageIndicator(tabId) {
   }
 }
 
+// EN: Starts the trusted page metadata watcher and repairs a missing/stale content-script listener once.
+// RU: Запускает доверенный наблюдатель метаданных и один раз восстанавливает отсутствующий/устаревший обработчик content script.
+// UK: Запускає довірений спостерігач метаданих і один раз відновлює відсутній/застарілий обробник content script.
+async function startPageTrackWatcher(tabId, reason = 'capture') {
+  if (!Number.isInteger(tabId)) return false;
+  const sendStart = () => chrome.tabs.sendMessage(tabId, { type: 'START_TRACK_WATCHER' }).catch(() => null);
+  let response = await sendStart();
+  if (response && response.success === true) return true;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['shared/site-policy.js', 'content.js']
+    });
+    response = await sendStart();
+    if (response && response.success === true) return true;
+  } catch (error) {
+    console.debug(`Could not restore the page track watcher (${reason}):`, errorMessage(error));
+  }
+  console.warn(`Page track watcher did not acknowledge start (${reason}).`);
+  return false;
+}
+
 // EN: Clear tab-scoped Shuffle markers left behind by a browser crash or previous session.
 // RU: Удаляем метки Shuffle вкладок, оставшиеся после сбоя или предыдущего сеанса.
 // UK: Видаляємо мітки Shuffle вкладок, що залишилися після збою або попереднього сеансу.
@@ -133,6 +155,13 @@ chrome.runtime.onInstalled.addListener((details) => {
     volumeRecoveryPromise = legacyRecovery;
     captureQueue = captureQueue.then(() => volumeRecoveryPromise, () => volumeRecoveryPromise);
   }
+  // Remove obsolete preferences from the retired Previous-button split menu.
+  chrome.storage.local.remove(['mediaPreviousBehavior', 'mediaPreviousBehaviorDefaultVersion', 'mediaPreviousButtonMode']).catch(() => {});
+  chrome.storage.session.get(null).then((snapshot) => {
+    const obsoleteHistoryKeys = Object.keys(snapshot || {}).filter((key) => key.startsWith('vcpYouTubeMediaHistory:'));
+    if (obsoleteHistoryKeys.length) return chrome.storage.session.remove(obsoleteHistoryKeys);
+    return undefined;
+  }).catch((error) => console.debug('Could not clean retired YouTube Previous history:', errorMessage(error)));
   // Automatic genre status contains transient track metadata; keep it session-scoped.
   chrome.storage.local.remove('autoGenreStatus').catch(() => {});
   // EN/RU/UK: Remove the obsolete preference from older builds; it no longer controls any UI.
@@ -450,7 +479,7 @@ async function applySavedAudioSettingsToOffscreen(tabId = currentCapturedTabId, 
   const rawProcessedBoostDb = data.processedOutputBoostDb;
   const processedBoostDb = typeof rawProcessedBoostDb === 'number' && Number.isFinite(rawProcessedBoostDb)
     ? Math.max(0, Math.min(18, Math.round(rawProcessedBoostDb * 2) / 2)) : 0;
-  const processedBoostMode = data.processedOutputBoostMode === 'auto' ? 'auto' : 'manual';
+  const processedBoostMode = data.processedOutputBoostMode === 'manual' ? 'manual' : 'auto';
   const processedBoostResult = await sendToOffscreen({ type: 'SET_PROCESSED_OUTPUT_BOOST', boostDb: processedBoostDb, mode: processedBoostMode });
   if (!processedBoostResult || processedBoostResult.success !== true) {
     const reason = processedBoostResult && processedBoostResult.error ? processedBoostResult.error : 'No confirmation for processed output boost.';
@@ -515,6 +544,291 @@ function getTrackIdFromUrl(url) {
     return platform ? `${platform}:${safePath}`.slice(0, 280) : '';
   } catch (_) {}
   return '';
+}
+
+const YOUTUBE_WATCH_HISTORY_KEY_PREFIX = 'vcpYouTubeWatchHistory:';
+const youtubeWatchHistoryQueues = new Map();
+// Briefly suppress history events after our own Previous navigation. The history
+// pointer is moved before tabs.update(); this guard prevents the same browser
+// navigation from being interpreted as a fresh visit by content/webNavigation.
+const youtubeWatchHistoryIgnoreUntil = new Map();
+function suppressNextYouTubeHistoryRecord(tabId, durationMs = 2500) {
+  if (!Number.isInteger(tabId) || tabId < 0) return;
+  const duration = Math.max(500, Math.min(4000, Number(durationMs) || 2500));
+  youtubeWatchHistoryIgnoreUntil.set(tabId, Date.now() + duration);
+}
+function shouldIgnoreYouTubeHistoryRecord(tabId) {
+  const until = youtubeWatchHistoryIgnoreUntil.get(tabId) || 0;
+  if (!until) return false;
+  if (Date.now() >= until) {
+    youtubeWatchHistoryIgnoreUntil.delete(tabId);
+    return false;
+  }
+  return true;
+}
+function clearYouTubeHistorySuppression(tabId) {
+  youtubeWatchHistoryIgnoreUntil.delete(tabId);
+}
+function youtubeWatchHistoryStorageKey(tabId) {
+  return `${YOUTUBE_WATCH_HISTORY_KEY_PREFIX}${tabId}`;
+}
+
+// Serialize history reads/writes/navigation per tab, independently from audio capture.
+// YouTube navigation must continue to be recorded even when capture state is being reconciled.
+function withYouTubeWatchHistoryLock(tabId, operation) {
+  const previous = youtubeWatchHistoryQueues.get(tabId) || Promise.resolve();
+  const result = previous.catch(() => undefined).then(operation);
+  const settled = result.then(() => undefined, () => undefined);
+  youtubeWatchHistoryQueues.set(tabId, settled);
+  return result.finally(() => {
+    if (youtubeWatchHistoryQueues.get(tabId) === settled) youtubeWatchHistoryQueues.delete(tabId);
+  });
+}
+
+async function recordYouTubeWatchHistoryUnlocked(tabId, trackId, title, pageUrl) {
+  if (!Number.isInteger(tabId) || !globalThis.VCPYouTubeWatchHistory) return { success: false, reason: 'invalid-tab-or-helper' };
+  const entry = VCPYouTubeWatchHistory.createEntry(pageUrl, title, trackId);
+  if (!entry) return { success: false, reason: 'not-a-youtube-video' };
+  const key = youtubeWatchHistoryStorageKey(tabId);
+  const stored = await chrome.storage.session.get(key).catch(() => ({}));
+  if (shouldIgnoreYouTubeHistoryRecord(tabId)) {
+    return { success: true, skipped: true, history: VCPYouTubeWatchHistory.normalizeHistory(stored[key]) };
+  }
+  const history = VCPYouTubeWatchHistory.recordVisit(stored[key], entry);
+  await chrome.storage.session.set({ [key]: history });
+  return { success: true, history };
+}
+
+async function recordYouTubeWatchHistory(tabId, trackId, title, pageUrl) {
+  if (!Number.isInteger(tabId) || !globalThis.VCPYouTubeWatchHistory) return { success: false, reason: 'invalid-tab-or-helper' };
+  return withYouTubeWatchHistoryLock(tabId, () => recordYouTubeWatchHistoryUnlocked(tabId, trackId, title, pageUrl));
+}
+
+// Record a YouTube visit from the isolated content script. This channel is
+// intentionally independent from MEDIA_TRACK_CHANGED, audio capture queues,
+// titles/artwork and genre analysis so a failure in those features cannot lose history.
+async function recordYouTubeVideoSeenFromContent(message, sender) {
+  if (!sender || sender.id !== chrome.runtime.id || !Number.isInteger(sender.tab && sender.tab.id) ||
+      (sender.frameId !== undefined && sender.frameId !== 0) || !message || typeof message.url !== 'string') {
+    return { success: false, reason: 'untrusted-or-invalid-sender' };
+  }
+  let senderUrl;
+  let visitUrl;
+  try {
+    senderUrl = new URL(String(sender.url || ''));
+    visitUrl = new URL(message.url);
+  } catch (_) {
+    return { success: false, reason: 'invalid-url' };
+  }
+  const allowedHosts = ['youtube.com', 'www.youtube.com', 'm.youtube.com'];
+  if (senderUrl.protocol !== 'https:' || visitUrl.protocol !== 'https:' ||
+      !allowedHosts.includes(senderUrl.hostname.toLowerCase()) ||
+      !allowedHosts.includes(visitUrl.hostname.toLowerCase())) {
+    return { success: false, reason: 'not-regular-youtube' };
+  }
+  const safeTitle = typeof message.title === 'string'
+    ? message.title.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
+    : '';
+  const entry = VCPYouTubeWatchHistory.createEntry(visitUrl.href, safeTitle);
+  if (!entry) return { success: false, reason: 'not-a-youtube-video' };
+  const result = await recordYouTubeWatchHistory(sender.tab.id, `youtube:${entry.videoId}`, safeTitle, entry.url);
+  return result && result.success
+    ? { success: true, videoId: entry.videoId, count: result.history.entries.length }
+    : { success: false, reason: result && result.reason || 'history-write-failed' };
+}
+
+// Browser-level navigation is authoritative for YouTube SPA transitions. This
+// must NOT depend on audio capture: navigation is a property of the tab and can
+// happen while capture state is starting, stopping, or being reconciled.
+async function recordYouTubeWatchHistoryFromNavigation(details) {
+  if (!details || details.frameId !== 0 || !Number.isInteger(details.tabId) || typeof details.url !== 'string') {
+    return { success: false, reason: 'invalid-navigation-event' };
+  }
+  let parsed;
+  try { parsed = new URL(details.url); } catch (_) { return { success: false, reason: 'invalid-url' }; }
+  if (parsed.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(parsed.hostname.toLowerCase())) {
+    return { success: false, reason: 'not-regular-youtube' };
+  }
+  const trackId = getTrackIdFromUrl(details.url);
+  if (!trackId || !trackId.startsWith('youtube:')) return { success: false, reason: 'not-a-youtube-video' };
+
+  // Use the URL supplied by webNavigation, not tabs.get().url: that value can be stale during SPA transitions.
+  // Do not wait for metadata, audio capture reconciliation or any other asynchronous subsystem.
+  return recordYouTubeWatchHistory(details.tabId, trackId, '', details.url);
+}
+
+// Seed only the tab explicitly selected by the extension popup. The popup action
+// already grants temporary activeTab access, so no broad tabs/host permission is needed.
+async function seedYouTubeWatchHistoryForTab(tabId) {
+  if (!Number.isInteger(tabId)) return { success: false, reason: 'invalid-tab' };
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !Number.isInteger(tab.id) || typeof tab.url !== 'string') return { success: false, reason: 'tab-unavailable' };
+  const trackId = getTrackIdFromUrl(tab.url);
+  if (!trackId || !trackId.startsWith('youtube:')) return { success: false, reason: 'not-regular-youtube-video' };
+  return recordYouTubeWatchHistory(tab.id, trackId, typeof tab.title === 'string' ? tab.title : '', tab.url);
+}
+
+function handleYouTubeBrowserNavigation(details) {
+  recordYouTubeWatchHistoryFromNavigation(details).catch((error) => {
+    console.debug('Could not record YouTube browser navigation in watch history:', errorMessage(error));
+  });
+}
+
+if (chrome.webNavigation && chrome.webNavigation.onCommitted && chrome.webNavigation.onHistoryStateUpdated) {
+  const youtubeNavigationFilter = { url: [{ schemes: ['https'], hostSuffix: 'youtube.com' }] };
+  chrome.webNavigation.onCommitted.addListener(handleYouTubeBrowserNavigation, youtubeNavigationFilter);
+  chrome.webNavigation.onHistoryStateUpdated.addListener(handleYouTubeBrowserNavigation, youtubeNavigationFilter);
+}
+
+// tabs.onUpdated is a second browser-level path for full navigations and Edge
+// builds that do not surface every YouTube History API transition consistently.
+// recordVisit() de-duplicates the same video when webNavigation/content.js also sees it.
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const url = typeof changeInfo.url === 'string'
+    ? changeInfo.url
+    : (changeInfo.status === 'complete' && tab && typeof tab.url === 'string' ? tab.url : '');
+  if (!url) return;
+  const trackId = getTrackIdFromUrl(url);
+  if (!trackId.startsWith('youtube:')) return;
+  recordYouTubeWatchHistory(tabId, trackId, tab && typeof tab.title === 'string' ? tab.title : '', url)
+    .catch((error) => console.debug('Could not record YouTube tab URL update:', errorMessage(error)));
+});
+
+// Read the browser's same-origin navigation entries as a recovery path when the
+// extension history channel missed a YouTube SPA transition. YouTube video-to-video
+// transitions stay on the same origin, so Navigation API entries can recover them
+// without using the unsafe cross-site-capable history.back() fallback.
+async function readYouTubeNavigationHistory(tabId, expectedCurrentVideoId) {
+  if (!Number.isInteger(tabId) || !expectedCurrentVideoId) return [];
+  try {
+    const injected = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      args: [expectedCurrentVideoId],
+      func: (expectedVideoId) => {
+        const parseVideo = (rawValue) => {
+          try {
+            const url = new URL(String(rawValue || ''));
+            const host = url.hostname.toLowerCase();
+            if (url.protocol !== 'https:' || !['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(host) ||
+                url.username || url.password || url.port) return null;
+            let videoId = '';
+            let route = 'watch';
+            if (url.pathname === '/watch') videoId = url.searchParams.get('v') || '';
+            else {
+              const match = url.pathname.match(/^\/(shorts|live|embed)\/([A-Za-z0-9_-]{6,20})\/?$/i);
+              if (!match) return null;
+              route = match[1].toLowerCase();
+              videoId = match[2];
+            }
+            if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+            return {
+              videoId,
+              url: route === 'shorts'
+                ? `https://www.youtube.com/shorts/${videoId}`
+                : `https://www.youtube.com/watch?v=${videoId}`
+            };
+          } catch (_) { return null; }
+        };
+
+        const current = parseVideo(location.href);
+        if (!current || current.videoId !== expectedVideoId) return { entries: [], currentVideoId: '' };
+        const navigation = window.navigation;
+        if (!navigation || typeof navigation.entries !== 'function' || !navigation.currentEntry) {
+          return { entries: [], currentVideoId: current.videoId };
+        }
+        const browserEntries = navigation.entries();
+        let currentIndex = Number(navigation.currentEntry.index);
+        if (!Number.isInteger(currentIndex) || currentIndex < 0 || currentIndex >= browserEntries.length) {
+          currentIndex = browserEntries.findIndex((entry) => entry && entry.key === navigation.currentEntry.key);
+        }
+        if (currentIndex < 0) return { entries: [], currentVideoId: current.videoId };
+
+        const visits = [];
+        for (let index = 0; index <= currentIndex; index += 1) {
+          const parsed = parseVideo(browserEntries[index] && browserEntries[index].url);
+          if (!parsed) continue;
+          const last = visits[visits.length - 1];
+          if (last && last.videoId === parsed.videoId) continue;
+          visits.push(parsed);
+        }
+        if (!visits.length || visits[visits.length - 1].videoId !== current.videoId) visits.push(current);
+        return { entries: visits.slice(-50), currentVideoId: current.videoId };
+      }
+    });
+    const result = injected && injected[0] && injected[0].result;
+    if (!result || result.currentVideoId !== expectedCurrentVideoId || !Array.isArray(result.entries)) return [];
+    const entries = [];
+    for (const item of result.entries) {
+      const parsed = item && VCPYouTubeWatchHistory.createEntry(item.url, item.title || '', `youtube:${item.videoId || ''}`);
+      if (!parsed) continue;
+      const last = entries[entries.length - 1];
+      if (last && last.videoId === parsed.videoId) continue;
+      entries.push(parsed);
+    }
+    if (!entries.length || entries[entries.length - 1].videoId !== expectedCurrentVideoId) return [];
+    return entries.slice(-50);
+  } catch (error) {
+    console.debug('Could not recover YouTube SPA history from the page Navigation API:', errorMessage(error));
+    return [];
+  }
+}
+
+async function navigateToPreviousWatchedYouTubeVideo(tab) {
+  if (!tab || !Number.isInteger(tab.id)) {
+    return { success: false, errorCode: 'mediaErrorPreviousVideoUnavailable', error: 'No current YouTube tab is available.' };
+  }
+  const currentTrackId = getTrackIdFromUrl(tab.url);
+  const currentEntry = VCPYouTubeWatchHistory.createEntry(tab.url, '', currentTrackId);
+  if (!currentEntry) {
+    return { success: false, errorCode: 'mediaErrorPreviousVideoUnavailable', error: 'Open a YouTube video before using Previous video history.' };
+  }
+  const key = youtubeWatchHistoryStorageKey(tab.id);
+  // Capture the page's own same-origin navigation list before taking the storage
+  // lock. This is a recovery source only; normal extension history remains primary.
+  const browserHistory = await readYouTubeNavigationHistory(tab.id, currentEntry.videoId);
+  const step = await withYouTubeWatchHistoryLock(tab.id, async () => {
+    const stored = await chrome.storage.session.get(key).catch(() => ({}));
+    const oldHistory = VCPYouTubeWatchHistory.normalizeHistory(stored[key]);
+    // First use the extension-managed per-tab stack, re-anchoring to the actual
+    // video. If its event channel missed SPA transitions, rebuild from the page's
+    // same-origin Navigation API entries instead of failing with a false empty-stack
+    // message. Navigation API never exposes cross-origin entries.
+    let result = VCPYouTubeWatchHistory.stepPrevious(oldHistory, currentEntry);
+    let rollbackHistory = VCPYouTubeWatchHistory.recordVisit(oldHistory, currentEntry);
+    if (!result.success && browserHistory.length > 1) {
+      let recovered = VCPYouTubeWatchHistory.normalizeHistory(null);
+      for (const entry of browserHistory) recovered = VCPYouTubeWatchHistory.recordVisit(recovered, entry);
+      const recoveredResult = VCPYouTubeWatchHistory.stepPrevious(recovered, currentEntry);
+      if (recoveredResult.success) {
+        result = recoveredResult;
+        rollbackHistory = recovered;
+      }
+    }
+    await chrome.storage.session.set({ [key]: result.history });
+    return { result, rollbackHistory };
+  });
+  if (!step.result.success || !step.result.entry || !step.result.entry.url) {
+    return { success: false, errorCode: 'mediaErrorPreviousVideoUnavailable', error: 'Предыдущий ролик не найден в истории этой вкладки. Откройте ещё одно видео в этой же вкладке и повторите.' };
+  }
+  // The URL comes from the strict helper and is rebuilt from a validated YouTube video ID.
+  // Set suppression before tabs.update because navigation events may arrive immediately.
+  suppressNextYouTubeHistoryRecord(tab.id, 2500);
+  try {
+    await chrome.tabs.update(tab.id, { url: step.result.entry.url });
+    return { success: true, navigation: 'previous-video', videoId: step.result.entry.videoId, title: step.result.entry.title || '' };
+  } catch (error) {
+    clearYouTubeHistorySuppression(tab.id);
+    await withYouTubeWatchHistoryLock(tab.id, async () => {
+      const latest = await chrome.storage.session.get(key).catch(() => ({}));
+      const current = VCPYouTubeWatchHistory.normalizeHistory(latest[key]);
+      // Roll back only if no newer navigation has changed the history pointer.
+      if (current.index === step.result.history.index && current.entries[current.index]?.videoId === step.result.entry.videoId) {
+        await chrome.storage.session.set({ [key]: step.rollbackHistory });
+      }
+    }).catch(() => {});
+    return { success: false, errorCode: 'mediaErrorPreviousVideoNavigation', error: errorMessage(error) };
+  }
 }
 
 function normalizePageArtworkUrl(value) {
@@ -603,9 +917,10 @@ async function handleMediaControl(action, tabId, seekTargetTime = null) {
     return { success: false, errorCode: 'mediaErrorOpenPlayer', error: 'Open or return to a supported media player tab first.' };
   }
   const sourcePlatform = getSupportedCapturePlatform(tab.url);
-  const isYouTubeMusic = sourcePlatform === 'youtube' && (() => {
-    try { return new URL(tab.url).hostname.toLowerCase() === 'music.youtube.com'; } catch (_) { return false; }
-  })();
+  const isRegularYouTubeVideo = sourcePlatform === 'youtube' && !/^music\.youtube\.com$/i.test(new URL(tab.url).hostname);
+  if (action === 'previous' && isRegularYouTubeVideo) {
+    return navigateToPreviousWatchedYouTubeVideo(tab);
+  }
   const supportsExtensionPlaylistTransport = ['youtube', 'spotify', 'soundcloud'].includes(sourcePlatform);
   const supportsTikTokVideoNavigation = sourcePlatform === 'tiktok' && ['previous', 'next'].includes(action);
   const supportsTikTokVideoModes = sourcePlatform === 'tiktok' && ['shuffle', 'repeat'].includes(action);
@@ -1866,6 +2181,33 @@ async function handleMediaControl(action, tabId, seekTargetTime = null) {
           } catch (_) { return { moved: false, method: 'unavailable' }; }
         };
 
+        // TikTok's scrollable surface differs between the legacy feed and the
+        // refreshed cinema player. A scrollBy call can be accepted by the DOM
+        // while TikTok ignores it because the video stage has not received focus.
+        // After an unconfirmed scroll/button attempt, focus the active video card
+        // and send the platform's own ArrowUp/ArrowDown navigation shortcut.
+        const dispatchTikTokNavigationKey = (keyDirection) => {
+          const key = keyDirection === 'next' ? 'ArrowDown' : 'ArrowUp';
+          const keyCode = keyDirection === 'next' ? 40 : 38;
+          try {
+            if (focusTarget && typeof focusTarget.focus === 'function') {
+              if (!focusTarget.hasAttribute?.('tabindex') && !/^(BUTTON|A|INPUT|VIDEO)$/.test(String(focusTarget.tagName || '').toUpperCase())) {
+                focusTarget.setAttribute?.('tabindex', '-1');
+                addedTabIndex = true;
+              }
+              focusTarget.focus({ preventScroll: true });
+            }
+            const activeTarget = document.activeElement && document.activeElement !== document.body
+              ? document.activeElement
+              : focusTarget;
+            const eventTarget = activeTarget && typeof activeTarget.dispatchEvent === 'function' ? activeTarget : document;
+            const options = { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true };
+            eventTarget.dispatchEvent(new KeyboardEvent('keydown', options));
+            eventTarget.dispatchEvent(new KeyboardEvent('keyup', options));
+            return true;
+          } catch (_) { return false; }
+        };
+
         // Shuffle mode first chooses randomly from videos that TikTok has already
         // rendered in the feed. Its DOM is virtualized, so when only the active
         // item exists we randomize between the available adjacent feed controls.
@@ -1906,9 +2248,33 @@ async function handleMediaControl(action, tabId, seekTargetTime = null) {
           }
         }
 
+        // TikTok currently serves more than one desktop navigation layout. The
+        // cinema feed uses feed-navigation-* hooks, while other video pages expose
+        // accessible Next/Previous video buttons or arrow-right/arrow-left hooks.
+        // Prefer these native controls before attempting a scroll gesture.
         const navigationSelectors = navigationDirection === 'next'
-          ? ['[data-e2e="feed-navigation-next"] button', '[data-e2e="feed-navigation-next"] [role="button"]', '[data-e2e="feed-navigation-next"]', '[data-testid="feed-navigation-next"]']
-          : ['[data-e2e="feed-navigation-prev"] button', '[data-e2e="feed-navigation-prev"] [role="button"]', '[data-e2e="feed-navigation-prev"]', '[data-testid="feed-navigation-prev"]'];
+          ? [
+              '[data-e2e="feed-navigation-next"] button',
+              '[data-e2e="feed-navigation-next"] [role="button"]',
+              'button[data-e2e="feed-navigation-next"]',
+              '[data-e2e="feed-navigation-next"]',
+              '[data-testid="feed-navigation-next"]',
+              'button[aria-label="Next video"]',
+              '[role="button"][aria-label="Next video"]',
+              'button[aria-label*="next video" i]',
+              '[data-e2e="arrow-right"]'
+            ]
+          : [
+              '[data-e2e="feed-navigation-prev"] button',
+              '[data-e2e="feed-navigation-prev"] [role="button"]',
+              'button[data-e2e="feed-navigation-prev"]',
+              '[data-e2e="feed-navigation-prev"]',
+              '[data-testid="feed-navigation-prev"]',
+              'button[aria-label="Previous video"]',
+              '[role="button"][aria-label="Previous video"]',
+              'button[aria-label*="previous video" i]',
+              '[data-e2e="arrow-left"]'
+            ];
         const nativeNavigationButton = findButton(navigationSelectors, document);
         const liveShuffleLink = shuffledCandidate
           ? Array.from(document.querySelectorAll('a[href*="/video/"]')).find((link) => {
@@ -1996,6 +2362,37 @@ async function handleMediaControl(action, tabId, seekTargetTime = null) {
                 if (addedTabIndex) focusTarget.removeAttribute?.('tabindex');
                 return { success: true, playing: Boolean(current.video && !current.video.paused && !current.video.ended), platform: 'tiktok', shuffle: shuffleEnabled, shuffleMode: shuffleEnabled ? 'shuffle' : 'off', navigationStarted: true, navigationMethod };
               }
+            }
+          }
+        }
+        // A scroll method returning successfully is not proof that TikTok moved
+        // the feed. The old flow treated that as a completed fallback and returned
+        // the error without ever delivering the keyboard shortcut. Always try the
+        // focused video-stage shortcut once navigation remains unconfirmed.
+        const keyboardNavigationSent = dispatchTikTokNavigationKey(navigationDirection);
+        if (keyboardNavigationSent) {
+          for (let attempt = 0; attempt < 24; attempt += 1) {
+            await pauseFor(100);
+            const current = getTikTokVideoIdentity();
+            const keyChanged = Boolean(current.key && before.key && current.key !== before.key);
+            const elementReplaced = Boolean(current.video && before.video && current.video !== before.video);
+            const mediaChanged = Boolean(current.video && before.video && (
+              (current.source && before.source && current.source !== before.source) ||
+              (current.poster && before.poster && current.poster !== before.poster)
+            ));
+            const playheadReset = Boolean(current.video && before.video && Number.isFinite(before.currentTime) && before.currentTime > 2 &&
+              Number.isFinite(current.currentTime) && current.currentTime < 1.25 && !current.video.paused && !current.video.ended);
+            if (keyChanged || elementReplaced || mediaChanged || playheadReset) {
+              if (addedTabIndex) focusTarget.removeAttribute?.('tabindex');
+              return {
+                success: true,
+                playing: Boolean(current.video && !current.video.paused && !current.video.ended),
+                platform: 'tiktok',
+                shuffle: shuffleEnabled,
+                shuffleMode: shuffleEnabled ? 'shuffle' : 'off',
+                navigationStarted: true,
+                navigationMethod: 'focused-keyboard-fallback'
+              };
             }
           }
         }
@@ -5088,6 +5485,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  // A dedicated YouTube visit message records the actual video independently
+  // from metadata sync, genre detection and the audio-capture queue.
+  if (message.type === 'YT_VIDEO_SEEN') {
+    const visitTask = recordYouTubeVideoSeenFromContent(message, sender);
+    visitTask.then(
+      (result) => sendResponse(result),
+      (error) => sendResponse({ success: false, reason: 'history-write-failed', error: errorMessage(error) })
+    );
+    return true;
+  }
+
   // Track metadata comes only from our top-frame content script and only affects
   // the tab that the extension is already capturing. It cannot start/stop capture.
   if (message.type === 'MEDIA_TRACK_CHANGED') {
@@ -5108,13 +5516,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tabId = sender.tab.id;
     const task = enqueueCaptureTask(async () => {
       await reconcileCapturedTabState();
-      if (currentCapturedTabId !== tabId) return;
+      if (currentCapturedTabId !== tabId) {
+        return { success: false, retry: false, reason: 'capture-not-active' };
+      }
       const capturedTab = await chrome.tabs.get(tabId).catch(() => null);
-      if (!capturedTab || getSupportedCapturePlatform(capturedTab.url) !== message.platform) return;
-      // Reject delayed metadata from a previous YouTube video if navigation happened while this message queued.
+      if (!capturedTab || getSupportedCapturePlatform(capturedTab.url) !== message.platform) {
+        return { success: false, retry: true, retryAfterMs: 700, reason: 'tab-url-not-ready' };
+      }
+      // A YouTube SPA can emit its navigation event before chrome.tabs.get() reflects
+      // the new URL. Reject stale metadata explicitly and let content.js retry it;
+      // never silently consume the one and only notification for a new video.
       const currentUrlTrackId = getTrackIdFromUrl(capturedTab.url);
-      if (currentUrlTrackId && currentUrlTrackId !== message.trackId) return;
-      const safeTitle = message.title.trim().slice(0, 500);
+      if (currentUrlTrackId && currentUrlTrackId !== message.trackId) {
+        return { success: false, retry: true, retryAfterMs: 450, reason: 'stale-spa-url' };
+      }
+      const safeTitle = message.title.trim().slice(0, 500) || 'YouTube video';
+      if (message.platform === 'youtube') {
+        const historyResult = await recordYouTubeWatchHistory(tabId, message.trackId, safeTitle, capturedTab.url);
+        if (!historyResult || historyResult.success !== true) {
+          return { success: false, retry: true, retryAfterMs: 800, reason: historyResult && historyResult.reason || 'history-write-failed' };
+        }
+      }
       const safeHints = Array.isArray(message.genreHints) ? message.genreHints.slice(0, 24) : [];
       const safeArtworkUrl = normalizePageArtworkUrl(message.artworkUrl);
       await chrome.storage.session.set({ mediaTrackMetadata: {
@@ -5134,14 +5556,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         type: 'TRACK_PROFILE_TRACK_CHANGED', tabId, platform: message.platform,
         trackId: message.trackId.slice(0, 280), title: safeTitle, artworkUrl: safeArtworkUrl
       }).catch(() => {});
+      return { success: true, trackId: message.trackId, recorded: message.platform === 'youtube' };
     });
-    task.catch((error) => console.warn('Could not sync track metadata:', errorMessage(error)));
-    return false;
+    task.then(
+      (result) => sendResponse(result),
+      (error) => {
+        console.warn('Could not sync track metadata:', errorMessage(error));
+        sendResponse({ success: false, retry: true, retryAfterMs: 900, error: errorMessage(error) });
+      }
+    );
+    return true;
   }
 
   // Only the extension popup may issue commands. Webpage content scripts and
   // other extension contexts cannot start/stop capture or change global audio state.
   if (!isTrustedPopupSender(sender)) return;
+
+  if (message.type === 'SEED_YOUTUBE_WATCH_HISTORY') {
+    const task = seedYouTubeWatchHistoryForTab(message.tabId);
+    task.then(
+      (result) => sendResponse(result),
+      (error) => sendResponse({ success: false, reason: 'seed-failed', error: errorMessage(error) })
+    );
+    return true;
+  }
 
   if (message.type === 'SMART_SCENES_SETTINGS') {
     if (typeof message.enabled !== 'boolean') {
@@ -5612,7 +6050,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
     }
     const boostDb = Math.round(rawBoostDb * 2) / 2;
-    const mode = message.mode === 'auto' ? 'auto' : 'manual';
+    const mode = message.mode === 'manual' ? 'manual' : 'auto';
     const settingTask = enqueueCaptureTask(async () => {
       await reconcileCapturedTabState();
       if (message.persist === true) await chrome.storage.local.set({ processedOutputBoostDb: boostDb, processedOutputBoostMode: mode });
@@ -5789,6 +6227,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendToOffscreen({ type: 'AB_WAVEFORM_HEARTBEAT' }).then(
       (result) => sendResponse(result || { success: true, deferred: true }),
       () => sendResponse({ success: true, deferred: true })
+    );
+    return true;
+  }
+
+  if (message.type === 'VISUALIZER_HANDOFF') {
+    const popupUrl = chrome.runtime.getURL('popup.html');
+    const trustedPopup = Boolean(sender && sender.id === chrome.runtime.id &&
+      (sender.url === popupUrl || sender.documentUrl === popupUrl ||
+        (typeof sender.url === 'string' && sender.url.startsWith(`${popupUrl}?`))));
+    if (!trustedPopup) return;
+    if (!Number.isInteger(currentCapturedTabId)) {
+      sendResponse({ success: false, active: false });
+      return false;
+    }
+    sendToOffscreen({ type: 'VISUALIZER_HANDOFF', graceMs: 12000 }).then(
+      (result) => sendResponse(result || { success: false, active: false }),
+      (error) => sendResponse({ success: false, error: errorMessage(error) })
     );
     return true;
   }
@@ -6066,6 +6521,9 @@ async function handleStartCapture(tabId) {
     try {
       // Repair the durable session marker if the service worker restarted mid-capture.
       await chrome.storage.local.set({ volumeCaptureSession: { version: 1, state: 'active', tabId, startedAt: Date.now() } });
+      // Re-arm the content watcher on popup reopen too; a live capture may outlast
+      // a content-script reset or an extension context reload.
+      await startPageTrackWatcher(tabId, 'already-captured');
       // Reapply settings on popup reopen, including defaults migrated in this version.
       await applySavedAudioSettingsToOffscreen(tabId);
       return { success: true, tabId, alreadyCaptured: true };
@@ -6154,6 +6612,11 @@ async function handleStartCapture(tabId) {
     }
 
     currentCapturedTabId = tabId;
+    if (getSupportedCapturePlatform(captureTab.url) === 'youtube') {
+      await recordYouTubeWatchHistory(tabId, sourceTrackId, sourceTitle, captureTab.url).catch((error) => {
+        console.debug('Could not seed YouTube watch history at capture start:', errorMessage(error));
+      });
+    }
     // Persist only after offscreen confirms a live stream. Cold worker starts can now
     // distinguish a live capture from an interrupted one without discarding queued settings.
     await chrome.storage.local.set({ volumeCaptureSession: { version: 1, state: 'active', tabId, startedAt: Date.now() } });
@@ -6161,6 +6624,10 @@ async function handleStartCapture(tabId) {
       tabId, platform: getSupportedCapturePlatform(captureTab.url), trackId: sourceTrackId,
       title: sourceTitle, artworkUrl: sourceArtworkUrl, updatedAt: Date.now()
     }}).catch((error) => console.debug('Could not persist initial track artwork:', errorMessage(error)));
+    // Start (or force-refresh) the page metadata watcher only after the capture
+    // owner is committed. A pre-capture snapshot is intentionally not accepted
+    // by MEDIA_TRACK_CHANGED, so this post-start request is required for history.
+    await startPageTrackWatcher(tabId, 'capture-start');
     await updateSmartSceneStatus(tabId, getSupportedCapturePlatform(captureTab.url), sourceTitle, sourceGenreHints, sourceTrackId);
 
     // Apply the latest saved EQ, volume and detected scene after starting the stream.
@@ -6286,6 +6753,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
             genreHints: Array.isArray(metadata.genreHints) ? metadata.genreHints.slice(0, 24) : []
           });
         }
+        // A full document navigation creates a fresh content-script context with
+        // an inactive watcher. Re-arm it after each completed reload while capture
+        // still owns this tab, so history keeps tracking after YouTube reloads.
+        await startPageTrackWatcher(tabId, 'page-reload');
       } catch (error) {
         console.debug('Track watcher reinjection skipped:', errorMessage(error));
       }
@@ -6311,7 +6782,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   resultPromise.catch((error) => console.warn('Capture navigation guard failed:', errorMessage(error)));
 });
 
+
 chrome.tabs.onRemoved.addListener((tabId) => {
+  clearYouTubeHistorySuppression(tabId);
+  youtubeWatchHistoryQueues.delete(tabId);
+  chrome.storage.session.remove(youtubeWatchHistoryStorageKey(tabId)).catch(() => {});
   // Shuffle/recent state is private extension-session data scoped to the source tab.
   chrome.storage.local.remove(`vcpSpotifyShuffleMode:${tabId}`).catch(() => {});
   const privateShuffleKeys = [
