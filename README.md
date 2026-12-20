@@ -1,30 +1,45 @@
-<h1 align="center">🎧 Volume Controller Pro</h1>
+<div align="center">
 
-<p align="center">
-  <strong>Расширенное управление громкостью, эквализацией и обработкой звука в Microsoft Edge</strong><br>
-  Усиление сигнала, профессиональные аудиоэффекты, профили звучания, диагностика и управление медиаплеерами — в одном расширении.
-</p>
+  <img src="icons/icon128.png" alt="Volume Controller Pro" width="104">
 
-**Primary target browser:** Microsoft Edge 159.0.4402.55
+  <h1>Volume Controller Pro</h1>
 
-<p align="center">
-  <img src="icons/icon128.png" alt="Volume Controller Pro" width="112">
-</p>
+  <p>
+    <strong>Профессиональное управление звуком в Microsoft Edge</strong><br>
+    Усиление громкости, эквалайзер, аудиоэффекты, профили звучания и точная диагностика — в одном расширении.
+  </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Version-5.2.105-6C5CE7?style=for-the-badge" alt="Version 5.2.105">
-  <img src="https://img.shields.io/badge/Browser-Microsoft%20Edge-0A84FF?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Microsoft Edge">
-  <img src="https://img.shields.io/badge/Manifest-V3-2EA44F?style=for-the-badge" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/Languages-RU%20%7C%20EN%20%7C%20UK-3478C8?style=for-the-badge" alt="Languages">
-</p>
+  <p>
+    <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases/download/5.2.105/Volume.Controller.Pro.v5.2.105.zip">
+      <img src="https://img.shields.io/badge/%D0%A1%D0%9A%D0%90%D0%A7%D0%90%D0%A2%D0%AC-v5.2.105-4F46E5?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Скачать Volume Controller Pro 5.2.105">
+    </a>
+    &nbsp;
+    <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases">
+      <img src="https://img.shields.io/badge/%D0%92%D0%A1%D0%95%20%D0%A0%D0%95%D0%9B%D0%98%D0%97%D0%AB-GitHub-2563EB?style=for-the-badge&logo=github&logoColor=white" alt="Все релизы">
+    </a>
+    &nbsp;
+    <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/wiki">
+      <img src="https://img.shields.io/badge/%D0%94%D0%9E%D0%9A%D0%A3%D0%9C%D0%95%D0%9D%D0%A2%D0%90%D0%A6%D0%98%D0%AF-Wiki-0F766E?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Документация Wiki">
+    </a>
+    &nbsp;
+    <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/issues">
+      <img src="https://img.shields.io/badge/%D0%9F%D0%9E%D0%9C%D0%9E%D0%A9%D0%AC-Issues-475569?style=for-the-badge&logo=github&logoColor=white" alt="Сообщить об ошибке">
+    </a>
+  </p>
 
-<p align="center">
-  <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases/download/5.2.105/Volume.Controller.Pro.v5.2.105.zip"><strong>⬇ Скачать последнюю версию</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/releases">Все релизы</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/issues">Сообщить об ошибке</a>
-</p>
+  <p>
+    <img src="https://img.shields.io/badge/Version-5.2.105-6C5CE7?style=flat-square" alt="Version 5.2.105">
+    <img src="https://img.shields.io/badge/Browser-Microsoft%20Edge-0A84FF?style=flat-square&logo=microsoftedge&logoColor=white" alt="Microsoft Edge">
+    <img src="https://img.shields.io/badge/Manifest-V3-2EA44F?style=flat-square" alt="Manifest V3">
+    <img src="https://img.shields.io/badge/Languages-RU%20%7C%20EN%20%7C%20UK-3478C8?style=flat-square" alt="Languages RU EN UK">
+    <a href="https://github.com/Maximka1993271/Volume-Controller-Pro/actions/workflows/ci.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/Maximka1993271/Volume-Controller-Pro/ci.yml?branch=main&label=CI&style=flat-square" alt="GitHub Actions CI status">
+    </a>
+  </p>
+
+  <p><sub>Основной браузер: Microsoft Edge 159.0.4402.55 · Chromium · Manifest V3</sub></p>
+
+</div>
 
 ---
 
